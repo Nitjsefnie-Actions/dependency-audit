@@ -128,8 +128,11 @@ keeps no pip cache, which would change only the speed.
   on stderr and rerun the whole command after 1, 2, 4 ... seconds, doubling
   each time. Give up with pip's own exit status once the next pause would
   bring the command's elapsed time past 300 seconds.
-- `pip`: add pip's own `--retries 8 --timeout 60`, which covers 5xx transport
-  failures within one run, and install once.
+- `pip`: add pip's own `--retries 8 --timeout 60` and install once. pip
+  retries connection errors, HTTP 500, 502, 503, 520 and 527 responses, and a
+  429 that carries `Retry-After` (`status_forcelist` in pip's
+  `network/session.py` and its vendored urllib3 `Retry`); a 504 is not
+  retried.
 - `none`: install once.
 
 The `sdist-wheels` build,
