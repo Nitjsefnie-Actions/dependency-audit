@@ -3,7 +3,6 @@
     "pythonVersion": "3.15",
     "pythonPlatform": "All",
     "include": [
-        "scripts/ci",
         "tests"
     ],
     "exclude": [

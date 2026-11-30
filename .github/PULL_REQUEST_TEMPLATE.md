@@ -39,7 +39,7 @@ Fixes #
 - [ ] Ruff (`python -m ruff check --select E9,F63,F7,F82 .`)
 - [ ] pycodestyle (`git ls-files "*.py" | xargs python -m pycodestyle`)
 - [ ] pylint (`git ls-files "*.py" | xargs pylint --rcfile=.pylintrc`)
-- [ ] pyright ratchet (`pyright --outputjson > report.json`, then `python scripts/ci/type_ratchet.py report.json`)
+- [ ] pyright ratchet (`pyright --outputjson > report.json`, then `python3 type_ratchet.py report.json` with the script fetched at the commit `types.yml` pins, as the type-ratchet README's [Local use](https://github.com/Nitjsefnie-Actions/type-ratchet#local-use) section says)
 - [ ] actionlint (`actionlint .github/workflows/*.yml`, plus the wrapper the actionlint workflow generates from `action.yml`)
 - [ ] zizmor (`zizmor --no-progress action.yml .github/workflows/`)
 - [ ] CI
