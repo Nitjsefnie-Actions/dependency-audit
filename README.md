@@ -1,4 +1,256 @@
 # dependency-audit
 
-A composite GitHub Action that runs pip-audit over requirements manifests and
-retries only transport and service failures.
+Install pip-audit from a pinned manifest and audit every requirements
+manifest, retrying only transport and service failures.
+
+pip-audit resolves each requirements file to its full transitive tree and
+checks every resolved version against the PyPI advisory database or OSV. The
+gate fails the build rather than filing an advisory: a red gate someone must
+look at beats a notification that piles up unread.
+
+## Usage
+
+Drop this workflow into `.github/workflows/audit.yml`. Every input is listed
+at its default, so a consumer edits values only:
+
+```yaml
+name: audit
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: '12 4 * * *'
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow == 'audit' && format('audit-{0}', github.event_name == 'push' && github.sha || github.ref) || format('audit-called-{0}', github.run_id) }}
+  cancel-in-progress: true
+jobs:
+  pip-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Audit dependencies
+        uses: Nitjsefnie-Actions/dependency-audit@<sha> # vX.Y.Z
+        with:
+          manifests: 'requirements*.txt'
+          pip-audit-requirements: 'requirements-pip-audit.txt'
+          python-version: '3.15'
+          only-binary: 'false'
+          require-hashes: 'false'
+          install-retry: 'whole-command'
+          audit-options: ''
+          retry-on: 'transport-and-service'
+          audit-retry: 'three-attempts'
+          project: 'false'
+          pyproject-extras: 'false'
+          local-version-manifest: ''
+          sdist-wheels: ''
+          sdist-wheels-for: ''
+          ignore-vulns: ''
+```
+
+The action takes no token or secret and does not check the repository out:
+the checkout step runs first, with `persist-credentials: false` because
+nothing in the job pushes. Its steps run under `bash` in
+`$GITHUB_WORKSPACE`.
+
+- **The cron is what keeps the gate answering.** Every other gate answers
+  "did this commit break something", so push and pull request events suit
+  it. This one answers "is a version pinned months ago still safe", and that
+  answer changes when someone publishes an advisory against an unchanged pin,
+  with no commit to hang a run on. An event-only audit reports clean forever
+  on exactly that commit. The daily cron, at 04:12 UTC off the hour, is what
+  makes this a gate rather than an event check. Daily rather than weekly: an
+  advisory is actionable the day it lands, and a run costs about a minute.
+- **Push and pull request are unfiltered.** A push to any branch and every
+  pull request run the audit, so a required `pip-audit` check exists on a
+  pull request that touches no manifest. `workflow_call` lets another
+  workflow call this one as a job.
+- **Concurrency.** A standalone run gets `audit-<sha>` on a push, so a newer
+  push cannot cancel a landed commit's verdict, and `audit-<ref>` otherwise,
+  so a superseded pull request head is cancelled. A called workflow sees its
+  caller's `github` context, `github.workflow` included, so a called run gets
+  a group of its own, `audit-called-<run id>`, and its cancellation is left
+  to the caller's group.
+- **`timeout-minutes: 15`.** A package index that stops answering
+  mid-request fails the job in minutes instead of holding a runner for
+  GitHub's six-hour default.
+
+## Inputs
+
+The example column names the consumers that set a non-default value.
+
+| Input | Default | Effect | Non-default example |
+|---|---|---|---|
+| `manifests` | `'requirements*.txt'` | Bash glob patterns, relative to the workspace and separated by spaces or newlines, naming the manifests to audit. A pattern with no glob character (`*`, `?`, `[`) names one file, and the step fails before any pip-audit call when it is missing. | `'requirements*.txt .github/workflows/requirements*.txt'` (comment-ratchet, test-ratchet, pin-guard); `'.github/workflows/requirements*.txt'` (size-ratchet, claim, nitjsefni.eu); `'requirements/*.txt'` (gh-widgets); `'backend/requirements.txt requirements*.txt'` (claudit); `'requirements-dev.txt requirements-release.txt requirements-pip-audit.txt'` (daedalus); `'.github/workflows/requirements-*.txt requirements-*.txt'` (discord-mailbox); `'requirements-dev.txt requirements-test.txt'` (session-parsers, usage-query); the six files by name (docs-hub) |
+| `pip-audit-requirements` | `'requirements-pip-audit.txt'` | Path, relative to the workspace, of the pinned manifest pip-audit itself is installed from. | `'.github/workflows/requirements-pip-audit.txt'` (comment-ratchet, test-ratchet, pin-guard, size-ratchet, claim, nitjsefni.eu); `'requirements/pip-audit.txt'` (gh-widgets); `'requirements-dev.txt'` (discord-mailbox); `'requirements-audit.txt'` (git-coauthorship, docs-hub) |
+| `python-version` | `'3.15'` | The Python that `actions/setup-python` sets up and pip-audit runs on. | `'3.13'` (discord-mailbox, git-coauthorship, session-parsers, session-archivers, usage-query) |
+| `only-binary` | `'false'` | `'true'` passes `--only-binary=:all:` to the install, so no source build runs. | `'true'` (secret-scan, commit-scopes, freshness, comment-ratchet, test-ratchet, pin-guard, size-ratchet, claim, nitjsefni.eu, gh-widgets) |
+| `require-hashes` | `'false'` | `'true'` passes `--require-hashes` to the install. | `'true'` (discord-mailbox, git-coauthorship, docs-hub) |
+| `install-retry` | `'whole-command'` | How the install is retried; see [The install](#the-install). | `'pip'` (secret-scan, commit-scopes, freshness, pr-gate, gh-widgets); `'none'` (daedalus, discord-mailbox, git-coauthorship, session-parsers, session-archivers, usage-query, docs-hub) |
+| `audit-options` | `''` | Further pip-audit options, separated by whitespace, passed to every pip-audit invocation. | `'--disable-pip'` (discord-mailbox); `'--disable-pip --require-hashes'` (git-coauthorship) |
+| `retry-on` | `'transport-and-service'` | Which failures an attempt retries; see [Retries](#retries). | `'transport'` (discord-mailbox, git-coauthorship, session-parsers, session-archivers, usage-query); `'index'` (daedalus) |
+| `audit-retry` | `'three-attempts'` | How often an attempt is retried; see [Retries](#retries). | `'window'` (ai-researcher) |
+| `project` | `'false'` | `'true'` also audits the project at the workspace root, `pip-audit .`, before everything else. | `'true'` (session-archivers) |
+| `pyproject-extras` | `'false'` | `'true'` also audits every requirement of every `[project.optional-dependencies]` extra of `pyproject.toml`. | `'true'` (daedalus) |
+| `local-version-manifest` | `''` | A hash-pinned manifest audited on OSV together with the public release of its one local-version wheel pin. | `'requirements-test.txt'` (daedalus) |
+| `sdist-wheels` | `''` | A hash-pinned manifest whose packages are built into wheels from their sdists before any audit. | `'requirements-pyyaml.txt'` (claudit) |
+| `sdist-wheels-for` | `''` | Patterns, as in `manifests`, naming the manifests whose audit takes the `sdist-wheels` packages only from those wheels. | `'backend/requirements.txt requirements-test.txt'` (claudit) |
+| `ignore-vulns` | `''` | Advisory ids to ignore, separated by spaces or newlines. Text from `#` to the end of a line is a comment. Each id becomes `--ignore-vuln <id>` on every invocation. | none in use |
+
+`only-binary`, `require-hashes`, `project` and `pyproject-extras` take only
+`'true'` or `'false'`, and `install-retry`, `retry-on` and `audit-retry` only
+their listed values. Any other value fails the action before Python is set
+up, naming the input and the values it accepts.
+
+## The install
+
+pip-audit is installed with
+`python -m pip install [--require-hashes] [--only-binary=:all:] -r <pip-audit-requirements>`,
+from a manifest in the consumer's repository rather than an inline pin:
+Dependabot's pip ecosystem reads manifest files, never a `run:` block, so an
+inline pin could only go stale unnoticed.
+
+The action never runs `pip install --upgrade pip`. An unreviewed pip upgrade
+is an unaudited component, the very thing this gate judges; the stock pip of
+the Python that setup-python installs reads the pinned manifest. The action
+keeps no pip cache, which would change only the speed.
+
+`install-retry` picks one of three forms:
+
+- `whole-command`: after a nonzero exit, print `exit <status>, retrying in <n>s`
+  on stderr and rerun the whole command after 1, 2, 4 ... seconds, doubling
+  each time. Give up with pip's own exit status once the next pause would
+  bring the command's elapsed time past 300 seconds.
+- `pip`: add pip's own `--retries 8 --timeout 60`, which covers 5xx transport
+  failures within one run, and install once.
+- `none`: install once.
+
+The `sdist-wheels` build,
+`python -m pip wheel --require-hashes --only-binary=:all: --no-binary=<names> -r <sdist-wheels> -w <dir>`,
+takes the same form. `<names>` are the packages the manifest pins, and
+`<dir>` is a directory under `$RUNNER_TEMP`.
+
+## What is audited
+
+In this order, each by its own pip-audit invocation:
+
+1. With `project: 'true'`, the project:
+   `pip-audit --progress-spinner off <audit-options> .`.
+2. With `pyproject-extras: 'true'`, a file under `$RUNNER_TEMP` holding every
+   requirement of every extra, one per line, printed before its audit. Every
+   extra is read, not only the ones a repository has today. When
+   `pyproject.toml` declares none, the step fails: pip-audit would accept the
+   empty file and report every other surface clean, so the gate would cover
+   less than it claims without saying so.
+3. Each manifest the `manifests` patterns match:
+   `pip-audit --progress-spinner off <audit-options> --requirement <manifest>`.
+   A manifest an `sdist-wheels-for` pattern matches is audited with
+   `PIP_FIND_LINKS` naming the wheel directory and `PIP_ONLY_BINARY` naming
+   the built packages, so its resolution takes those packages only from the
+   wheels.
+4. With `local-version-manifest` set, the named hash-pinned file, then the
+   public release of its one wheel pin with a local version. A pin such as
+   `pytest @ https://.../pytest-<X>%2Bosc1-...whl` carries a version PyPI's
+   feed does not know and skips, so the file is audited with
+   `--vulnerability-service osv`. OSV orders `X+osc1` above `X`, so the pin
+   matches a range fixed above `X` but not one that ends at `X` itself; the
+   derived `pytest==<X>` is audited too, with
+   `--vulnerability-service osv --no-deps --disable-pip`. The second runs only
+   when the first passes, and the pair is retried as one attempt. The step
+   fails when the file does not pin exactly one such wheel, and when a clean
+   pair's output contains `Skip Reason`, since a skipped requirement was not
+   audited.
+
+Each id from `ignore-vulns` follows as `--ignore-vuln <id>` on every
+invocation, in the order given.
+
+The patterns are expanded when the step runs, in the order given, each
+pattern's matches in bash's sorted glob order. A manifest added later that a
+pattern matches joins the audit without a workflow edit. When the patterns
+match no file, the step fails, naming them, with `nothing to audit`.
+pip-audit's own manifest is audited only when a pattern matches it, which the
+default pair does: a consumer whose pip-audit manifest sits outside its
+`manifests` patterns adds a pattern for it.
+
+**Each manifest is audited alone.** pip-audit resolves all `--requirement`
+files of one invocation in one internal pip run, and a hash-pinned manifest
+beside unhashed ones switches that run to hash mode, which fails on the
+hashes the others do not carry. Each manifest is consumed by its own install,
+so each is audited the way that install consumes it.
+
+## Retries
+
+pip-audit resolves against PyPI and the advisory services over the network,
+and a reset connection exits nonzero exactly like a real finding. A gate that
+goes red for reasons unrelated to its subject is one people learn to ignore,
+and a blanket retry would rerun a genuine finding before reporting it. So an
+attempt is retried only on the failures `retry-on` names, matched over its
+stdout and stderr together, and every other failure is reported at once.
+
+`retry-on` picks one of three classes:
+
+- `transport-and-service`: a 4xx check first. Output matching
+  `4[0-9][0-9] Client Error` and not `429 (Client Error|Too Many Requests)`
+  fails at once with `pip-audit failed with a non-retryable 4xx client error:`.
+  A 4xx is the index answering about this request rather than about the
+  network, and checking it first keeps the 429, the one 4xx that means "come
+  back later", the only one retried. Then a retry on any of these, matched
+  case-insensitively:
+  - `connection (aborted|reset|error)|read timed out|temporary failure in name resolution`
+  - `Could not connect to (PyPI|OSV).*vulnerability feed`
+  - `(^|[[:space:]])[[:alnum:]_.]*SSLError:`
+  - `5[0-9][0-9] Server Error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout|429 (Client Error|Too Many Requests)`
+  - `(^|[[:space:]])(pip_audit\._service\.interface\.)?ServiceError:`
+- `transport`: a retry only on
+  `connection (aborted|reset|error)|read timed out|temporary failure in name resolution`
+  (case-insensitive). There is no 4xx check, and every other failure, a 4xx,
+  a 5xx and a 429 included, is a finding.
+- `index`: a 4xx check scoped to one line: a line matching
+  `4[0-9][0-9] Client Error` (case-sensitive) that does not contain `429`
+  fails at once. A 429 elsewhere in the output, such as an advisory version
+  or another service's line, does not make that line retryable. Then a retry
+  on
+  `SSLError|Could not connect to (PyPI|OSV).*vulnerability feed|connection (abort|aborted|reset|error)|failed to establish a new connection|failed to resolve .*\(\[errno|\(connect timeout=|failed to upgrade .pip.|read timed out|temporary failure in name resolution|5[0-9][0-9] (Server Error|Bad Gateway|Service Unavailable|Gateway Timeout)|429 (Client Error|Too Many Requests)`
+  (case-insensitive). It has no `ServiceError` pattern.
+
+A retryable failure prints `attempt <n>: transport/service failure, retrying`
+and the output's last 5 lines on stdout, then retries the same audit in
+place, before any later one. Any other failure prints
+`pip-audit reported findings:` and the output on stderr, and nothing later is
+audited.
+
+`audit-retry` picks one of two schedules:
+
+- `three-attempts`: at most 3 attempts, sleeping `n * 15` seconds after
+  attempt `n`, the third included (15, 30, 45).
+- `window`: an attempt still running 45 seconds after it began is killed, and
+  a killed attempt is retryable. After a retryable failure the step pauses 5,
+  10, 20, 40 ... seconds, doubling, and starts another attempt only while the
+  time since the first attempt plus the next pause stays within 75 seconds.
+
+When the schedule allows no further attempt, the step prints
+`pip-audit exhausted <n> attempts on <manifest> after a transport/service failure:`
+and the last attempt's output on stderr, and fails.
+
+## An advisory with no fix yet
+
+Add its id to `ignore-vulns` with a `#` comment on the same line naming the
+advisory, why it cannot be fixed yet, and what would clear it:
+
+```yaml
+          ignore-vulns: |
+            PYSEC-0000-00  # example: no fixed release; clears when 2.1 ships
+```
+
+Never silence the whole gate.
+
+## Development and community
+
+See the [Code of Conduct](CODE_OF_CONDUCT.md).
