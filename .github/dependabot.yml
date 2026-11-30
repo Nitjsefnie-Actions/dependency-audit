@@ -25,13 +25,25 @@ updates:
         patterns:
           - "*"
       # A group without `applies-to` covers version updates only. Security
-      # updates are enabled on this repository (verified via
-      # `gh api repos/Nitjsefnie-Actions/pr-gate/automated-security-fixes`),
-      # so without this group a security bump would arrive outside the
-      # version group — one pull request per `uses:` line, leaving `init` and
-      # `analyze` on different revisions inside .github/workflows/codeql.yml.
+      # updates are disabled on this repository (`gh api
+      # repos/Nitjsefnie-Actions/dependency-audit/automated-security-fixes`
+      # says `"enabled": false`); once enabled, without this group a security
+      # bump would arrive outside the version group — one pull request per
+      # `uses:` line, leaving `init` and `analyze` on different revisions
+      # inside .github/workflows/codeql.yml.
       github-actions-security:
         applies-to: security-updates
         patterns:
           - "*"
 
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+      day: wednesday
+      time: "04:30"
+      timezone: Etc/UTC
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: build
+      include: scope
