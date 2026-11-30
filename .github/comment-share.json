@@ -4,8 +4,8 @@
     1315
   ],
   ".github/workflows/actionlint.yml": [
-    5055,
-    8995
+    5079,
+    9019
   ],
   ".github/workflows/codeql.yml": [
     1868,
@@ -24,8 +24,8 @@
     1196
   ],
   ".github/workflows/secrets.yml": [
-    1474,
-    1933
+    1456,
+    1915
   ],
   ".github/workflows/tests.yml": [
     451,
@@ -38,5 +38,9 @@
   "scripts/ci/type_ratchet.py": [
     1214,
     4126
+  ],
+  "tests/_action_harness.py": [
+    1475,
+    8663
   ]
 }
