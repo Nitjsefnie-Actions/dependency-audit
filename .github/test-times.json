@@ -11,7 +11,8 @@
       ],
       "tests/test_action_retry.py": [
         11.3,
-        5.51
+        5.51,
+        4.02
       ],
       "tests/test_release_dispatch.py": [
         1.04
@@ -30,7 +31,8 @@
       ],
       "tests/test_action_retry.py": [
         12.12,
-        6.96
+        6.96,
+        4.01
       ],
       "tests/test_release_dispatch.py": [
         1.28
@@ -44,7 +46,8 @@
         8.16
       ],
       "tests/test_action_install.py": [
-        4.12
+        4.12,
+        1.87
       ],
       "tests/test_action_retry.py": [
         22.49
@@ -92,16 +95,20 @@
     },
     "windows-latest / Python 3.15": {
       "tests/test_action_audits.py": [
-        42.15
+        42.15,
+        21.95
       ],
       "tests/test_action_install.py": [
-        11.06
+        11.06,
+        6.51
       ],
       "tests/test_action_retry.py": [
-        75.05
+        75.05,
+        54.49
       ],
       "tests/test_release_dispatch.py": [
-        2.83
+        2.83,
+        1.35
       ],
       "tests/test_type_ratchet.py": [
         1.1
