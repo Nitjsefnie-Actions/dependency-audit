@@ -24,8 +24,8 @@ ACTION = yaml.safe_load((ROOT / 'action.yml').read_text(encoding='utf-8'))
 # One double for both executables, told apart by the name it runs under. A
 # modelled call appends "$*" to its tool's log and to the shared sequence log,
 # then replays the call-th "status|payload" line of its tool's plan: status
-# "N@S" runs S seconds of fake time (counted only under the timeout fake), and
-# "hang" runs until a timeout kills it. A payload prefixed "err " goes to
+# "N@S" runs S seconds of fake time (the timeout fake counts it when it wraps
+# the call), and "hang" runs until a timeout kills it. A payload prefixed "err " goes to
 # stderr; "\n" in a payload is a line break. Anything else fails.
 _STUB = r"""#!/usr/bin/env bash
 set -e
@@ -97,6 +97,9 @@ case $status in
     ;;
 esac
 printf '%s\n' "$duration" > "$CALL_DURATION"
+if [ -z "${FAKE_TIMEOUT_LIMIT+set}" ]; then
+  printf '%s\n' "$(( $(cat "$FAKE_CLOCK") + duration ))" > "$FAKE_CLOCK"
+fi
 case $payload in
   'err '*)
     printf '%b\n' "${payload#err }" >&2

@@ -36,6 +36,20 @@ def test_whole_command_gives_up_with_pips_status_at_the_300_second_budget(tmp_pa
     assert run.audits == []
 
 
+# pip's own run time counts toward the budget: a retry whose pause ends at
+# exactly 300 seconds runs, one that would end at 301 does not.
+@pytest.mark.parametrize('plan, installs, sleeps, status', [
+    (['3@299|err down', INSTALLED], 2, [1], 0),
+    (['3@300|err down', INSTALLED], 1, [], 3),
+    (['3@40|err down'] * 7, 6, [1, 2, 4, 8, 16], 3)])
+def test_whole_command_counts_pips_run_time_toward_the_budget(
+        tmp_path, plan, installs, sleeps, status):
+    run = _run_action(tmp_path, ('requirements.txt',), [CLEAN], plan)
+    assert run.returncode == status, run.stderr
+    assert (len(run.pips), run.sleeps) == (installs, sleeps)
+    assert len(run.audits) == (1 if status == 0 else 0)
+
+
 @pytest.mark.parametrize('install_retry, options', [
     ('pip', ['--retries', '8', '--timeout', '60']), ('none', [])])
 def test_pip_and_none_install_once(tmp_path, install_retry, options):

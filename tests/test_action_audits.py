@@ -266,7 +266,7 @@ def test_ignore_vulns_reach_every_invocation_in_order_without_their_comments(tmp
              'requirements-test.txt': TEST_MANIFEST.format(plus='+')}
     run = _run_action(tmp_path, files, [CLEAN] * 4, manifests='requirements-dev.txt',
                       project='true', local_version_manifest='requirements-test.txt',
-                      ignore_vulns='PYSEC-2024-1  # no fixed release; clears when 2.1 ships\n'
+                      ignore_vulns='PYSEC-2024-1  # tracked in #123; clears when 2.1 ships\n'
                                    '# a whole-line comment\n  GHSA-aaaa-bbbb-cccc\n')
     assert run.returncode == 0, run.stderr
     assert len(run.audits) == 4

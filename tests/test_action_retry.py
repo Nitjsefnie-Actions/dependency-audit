@@ -113,64 +113,90 @@ def test_audit_step_fails_loud_when_the_glob_matches_no_manifest(tmp_path):
 
 # --- Retry classes (rule 9). ---
 
-@pytest.mark.parametrize('output', ['Connection reset by peer', 'Read timed out.',
-                                    'Temporary failure in name resolution'])
-def test_transport_retries_a_transport_failure(tmp_path, output):
-    run = _run_action(tmp_path, ('requirements.txt',), [f'1|{output}', CLEAN],
-                      retry_on='transport')
-    assert run.returncode == 0, run.stderr
-    assert (len(run.audits), run.sleeps) == (2, [15])
+RETRY, CLIENT_ERROR, FINDING = 'retried', 'non-retryable 4xx', 'findings'
+MESSAGES = {CLIENT_ERROR: 'pip-audit failed with a non-retryable 4xx client error:',
+            FINDING: 'pip-audit reported findings:'}
+
+# Each alternative of each class's patterns, written in a case other than the
+# pattern's where the class matches case-insensitively, beside near misses for
+# every anchor and rows for the 4xx check's order, scope and case.
+CLASS_ROWS = [
+    ('transport-and-service', 'CONNECTION ABORTED.', RETRY),
+    ('transport-and-service', 'Connection RESET by peer', RETRY),
+    ('transport-and-service', 'connection Error', RETRY),
+    ('transport-and-service', 'READ TIMED OUT.', RETRY),
+    ('transport-and-service', 'Temporary Failure In Name Resolution', RETRY),
+    ('transport-and-service', "COULD NOT CONNECT TO PYPI'S VULNERABILITY FEED", RETRY),
+    ('transport-and-service', "could not connect to osv's vulnerability feed", RETRY),
+    ('transport-and-service', 'Could not connect to PyPI', FINDING),
+    ('transport-and-service', 'requests.exceptions.sslerror: bad handshake', RETRY),
+    ('transport-and-service', 'SSLError: at the start of a line', RETRY),
+    ('transport-and-service', 'foo-SSLError: after a hyphen', FINDING),
+    ('transport-and-service', '500 SERVER ERROR: oops', RETRY),
+    ('transport-and-service', '502 bad gateway', RETRY),
+    ('transport-and-service', '503 SERVICE UNAVAILABLE', RETRY),
+    ('transport-and-service', '504 gateway timeout', RETRY),
+    ('transport-and-service', '429 CLIENT ERROR: slow down', RETRY),
+    ('transport-and-service', '429 too many requests', RETRY),
+    ('transport-and-service', 'serviceerror: no answer', RETRY),
+    ('transport-and-service', 'PIP_AUDIT._SERVICE.INTERFACE.SERVICEERROR: down', RETRY),
+    ('transport-and-service', 'xServiceError: inside a word', FINDING),
+    ('transport-and-service', '404 client error: not found', CLIENT_ERROR),
+    ('transport-and-service', '404 Client Error: Not Found\\nConnection reset by peer',
+     CLIENT_ERROR),
+    ('transport-and-service', '403 Client Error: Forbidden\\n429 Too Many Requests', RETRY),
+    ('transport-and-service', 'Found 1 known vulnerability', FINDING),
+    ('transport', 'CONNECTION ABORTED.', RETRY),
+    ('transport', 'Connection RESET by peer', RETRY),
+    ('transport', 'connection Error', RETRY),
+    ('transport', 'READ TIMED OUT.', RETRY),
+    ('transport', 'temporary failure IN NAME RESOLUTION', RETRY),
+    ('transport', '404 Client Error: Not Found\\nConnection reset by peer', RETRY),
+    ('transport', '503 Service Unavailable', FINDING),
+    ('transport', '429 Too Many Requests', FINDING),
+    ('transport', '404 Client Error: Not Found', FINDING),
+    ('transport', 'pip_audit._service.interface.ServiceError: down', FINDING),
+    ('transport', 'ssl.SSLError: bad handshake', FINDING),
+    ('index', 'SSLERROR(bad handshake)', RETRY),
+    ('index', "COULD NOT CONNECT TO OSV'S VULNERABILITY FEED", RETRY),
+    ('index', 'connection ABORT', RETRY),
+    ('index', 'Connection Aborted.', RETRY),
+    ('index', 'CONNECTION RESET', RETRY),
+    ('index', 'connection error', RETRY),
+    ('index', 'Failed To Establish A New Connection', RETRY),
+    ('index', "failed to resolve 'pypi.org' ([Errno -3] no address)", RETRY),
+    ('index', "failed to resolve 'pypi.org'", FINDING),
+    ('index', 'HTTPSConnectionPool: (CONNECT TIMEOUT=15)', RETRY),
+    ('index', "WARNING: Failed To Upgrade 'pip'", RETRY),
+    ('index', 'READ TIMED OUT', RETRY),
+    ('index', 'Temporary Failure In Name Resolution', RETRY),
+    ('index', '500 server error', RETRY),
+    ('index', '502 BAD GATEWAY', RETRY),
+    ('index', '503 service unavailable', RETRY),
+    ('index', '504 GATEWAY TIMEOUT', RETRY),
+    ('index', '429 CLIENT ERROR', RETRY),
+    ('index', '429 too many requests', RETRY),
+    ('index', '403 Client Error: 429 Too Many Requests', RETRY),
+    ('index', '403 Client Error: Forbidden\\n429 Too Many Requests', CLIENT_ERROR),
+    ('index', '404 Client Error: Not Found\\nConnection reset by peer', CLIENT_ERROR),
+    ('index', '404 client error: lower case is no 4xx line', FINDING),
+    ('index', 'pip_audit._service.interface.ServiceError: down', FINDING),
+    ('index', 'Found 1 known vulnerability', FINDING),
+]
 
 
-@pytest.mark.parametrize('output', ['503 Service Unavailable', '429 Too Many Requests',
-                                    '404 Client Error: Not Found',
-                                    'pip_audit._service.interface.ServiceError: down'])
-def test_transport_reports_every_other_failure_as_findings(tmp_path, output):
+@pytest.mark.parametrize('retry_on, output, outcome', CLASS_ROWS)
+def test_each_retry_class_sorts_each_failure(tmp_path, retry_on, output, outcome):
     run = _run_action(tmp_path, ('requirements.txt',), [f'1|{output}', CLEAN],
-                      retry_on='transport')
+                      retry_on=retry_on)
+    if outcome == RETRY:
+        assert run.returncode == 0, run.stderr
+        assert (len(run.audits), run.sleeps) == (2, [15])
+        return
+    shown = output.replace('\\n', '\n')
     assert run.returncode == 1
-    assert f'pip-audit reported findings:\n{output}' in run.stderr
+    assert f'{MESSAGES[outcome]}\n{shown}\n' in run.stderr
     assert (len(run.audits), run.sleeps) == (1, [])
-
-
-@pytest.mark.parametrize('output', [
-    "WARNING: failed to upgrade 'pip' in the virtual environment",
-    '429 Client Error: Too Many Requests', 'HTTPSConnectionPool: (connect timeout=15)',
-    '502 Bad Gateway', 'SSLError(bad handshake)'])
-def test_index_retries_its_pattern(tmp_path, output):
-    run = _run_action(tmp_path, ('requirements.txt',), [f'1|{output}', CLEAN],
-                      retry_on='index')
-    assert run.returncode == 0, run.stderr
-    assert (len(run.audits), run.sleeps) == (2, [15])
-
-
-def test_index_fails_at_once_on_a_4xx_line_whatever_another_line_says(tmp_path):
-    run = _run_action(tmp_path, ('requirements.txt',),
-                      ['1|403 Client Error: Forbidden\\n429 Too Many Requests', CLEAN],
-                      retry_on='index')
-    assert run.returncode == 1
-    assert 'pip-audit failed with a non-retryable 4xx client error:\n403' in run.stderr
-    assert (len(run.audits), run.sleeps) == (1, [])
-
-
-@pytest.mark.parametrize('output', ['pip_audit._service.interface.ServiceError: down',
-                                    '404 client error: lower case is no 4xx line'])
-def test_index_reports_what_its_pattern_misses_as_findings(tmp_path, output):
-    run = _run_action(tmp_path, ('requirements.txt',), [f'1|{output}', CLEAN],
-                      retry_on='index')
-    assert run.returncode == 1
-    assert f'pip-audit reported findings:\n{output}' in run.stderr
-    assert (len(run.audits), run.sleeps) == (1, [])
-
-
-@pytest.mark.parametrize('output', [
-    'Could not connect to PyPI\'s vulnerability feed', 'requests.exceptions.SSLError: x',
-    '500 Server Error: oops', '504 Gateway Timeout', '429 Client Error: slow down',
-    'ServiceError: no answer', 'Connection aborted.', 'connection error'])
-def test_transport_and_service_retries_each_of_its_patterns(tmp_path, output):
-    run = _run_action(tmp_path, ('requirements.txt',), [f'1|{output}', CLEAN])
-    assert run.returncode == 0, run.stderr
-    assert (len(run.audits), run.sleeps) == (2, [15])
 
 
 def test_a_retry_prints_the_last_five_lines_of_the_output(tmp_path):
