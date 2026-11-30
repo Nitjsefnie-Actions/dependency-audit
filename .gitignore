@@ -6,6 +6,8 @@
 !tests/
 tests/*
 !tests/test_action.py
+!tests/_util.py
+!tests/conftest.py
 !CODE_OF_CONDUCT.md
 !requirements-test.txt
 !requirements-lint.txt
