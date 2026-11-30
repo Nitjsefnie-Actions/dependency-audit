@@ -18,6 +18,8 @@ tests/*
 !requirements-pip-audit.txt
 !pyrightconfig.json
 !pyright-baseline.json
+!.pylintrc
+!setup.cfg
 !.github/
 .github/*
 !.github/PULL_REQUEST_TEMPLATE.md
@@ -28,6 +30,7 @@ tests/*
 !.github/workflows/
 .github/workflows/*
 !.github/workflows/claim.yml
+!.github/workflows/lint.yml
 !.github/workflows/pr-gate.yml
 !.github/workflows/release-dispatch.yml
 !.github/workflows/types.yml
