@@ -1,0 +1,42 @@
+{
+  ".github/dependabot.yml": [
+    863,
+    1315
+  ],
+  ".github/workflows/actionlint.yml": [
+    5055,
+    8995
+  ],
+  ".github/workflows/codeql.yml": [
+    1868,
+    2769
+  ],
+  ".github/workflows/lint.yml": [
+    1464,
+    2354
+  ],
+  ".github/workflows/pr-gate.yml": [
+    408,
+    1045
+  ],
+  ".github/workflows/scorecard.yml": [
+    202,
+    1196
+  ],
+  ".github/workflows/secrets.yml": [
+    1474,
+    1933
+  ],
+  ".github/workflows/tests.yml": [
+    451,
+    2556
+  ],
+  ".github/workflows/types.yml": [
+    1315,
+    2989
+  ],
+  "scripts/ci/type_ratchet.py": [
+    1214,
+    4126
+  ]
+}
