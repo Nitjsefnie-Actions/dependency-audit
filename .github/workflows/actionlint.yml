@@ -101,12 +101,12 @@ jobs:
           fi
 
       - name: Require this head to carry main's gate-defining commits
-        # A ruleset that does not require branches to be up to date lets a
-        # green head vouch only for the tree this run checked out: a commit
-        # that lands on main touching a file a required check reads is never
-        # applied to a pull request before it merges, and the merge then
-        # publishes a tree no green run ever saw. This is the only check that
-        # compares the two.
+        # `require-ci-aggregate` leaves strict_required_status_checks_policy
+        # false, so a green head vouches only for the tree this run checked
+        # out: a commit that lands on main touching a file a required check
+        # reads is never applied to a pull request before it merges, and the
+        # merge then publishes a tree no green run ever saw. This is the only
+        # check that compares the two.
         #
         # In this job rather than a new one: `actionlint` is already a
         # required context, a new job would be a new context (an edit of the
