@@ -161,6 +161,7 @@ CLASS_ROWS = [
     ('transport', 'ssl.SSLError: bad handshake', FINDING),
     ('index', 'SSLERROR(bad handshake)', RETRY),
     ('index', "COULD NOT CONNECT TO OSV'S VULNERABILITY FEED", RETRY),
+    ('index', "could not connect to pypi's vulnerability feed", RETRY),
     ('index', 'connection ABORT', RETRY),
     ('index', 'Connection Aborted.', RETRY),
     ('index', 'CONNECTION RESET', RETRY),
