@@ -8,6 +8,7 @@ tests/*
 !tests/test_action.py
 !tests/_util.py
 !tests/conftest.py
+!tests/test_release_dispatch.py
 !CODE_OF_CONDUCT.md
 !requirements-test.txt
 !requirements-lint.txt
@@ -25,3 +26,9 @@ tests/*
 .github/workflows/*
 !.github/workflows/claim.yml
 !.github/workflows/pr-gate.yml
+!.github/workflows/release-dispatch.yml
+!scripts/
+scripts/*
+!scripts/ci/
+scripts/ci/*
+!scripts/ci/release_dispatch.py
