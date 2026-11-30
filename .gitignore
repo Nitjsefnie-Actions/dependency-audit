@@ -32,6 +32,7 @@ tests/*
 !.github/workflows/claim.yml
 !.github/workflows/lint.yml
 !.github/workflows/pr-gate.yml
+!.github/workflows/ratchet-push.yml
 !.github/workflows/release-dispatch.yml
 !.github/workflows/types.yml
 !.github/workflows/tests.yml
