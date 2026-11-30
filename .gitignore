@@ -2,6 +2,10 @@
 !.gitignore
 !LICENSE
 !README.md
+!action.yml
+!tests/
+tests/*
+!tests/test_action.py
 !CODE_OF_CONDUCT.md
 !.github/
 .github/*
