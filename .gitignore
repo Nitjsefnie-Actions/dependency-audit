@@ -7,6 +7,11 @@
 tests/*
 !tests/test_action.py
 !CODE_OF_CONDUCT.md
+!requirements-test.txt
+!requirements-lint.txt
+!requirements-zizmor.txt
+!requirements-actionlint.txt
+!requirements-pip-audit.txt
 !.github/
 .github/*
 !.github/PULL_REQUEST_TEMPLATE.md
