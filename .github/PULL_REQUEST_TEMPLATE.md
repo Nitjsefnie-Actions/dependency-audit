@@ -35,9 +35,13 @@ Fixes #
      and say why when a gate was skipped. Add boxes for any other gate you ran;
      at most one sentence per box. If nothing was run, say so and why. -->
 
-- [ ] Test suite (`python -m pytest -n auto tests/`)
-- [ ] Python lint and types (`ruff check --select E9,F63,F7,F82 .`, pycodestyle, pylint, `scripts/ci/type_ratchet.py` over pyright)
-- [ ] Workflow and action lint (actionlint and zizmor over `.github/workflows/` and `action.yml`)
+- [ ] Test suite, pytest (`python -m pytest -n auto tests/`)
+- [ ] Ruff (`python -m ruff check --select E9,F63,F7,F82 .`)
+- [ ] pycodestyle (`git ls-files "*.py" | xargs python -m pycodestyle`)
+- [ ] pylint (`git ls-files "*.py" | xargs pylint --rcfile=.pylintrc`)
+- [ ] pyright ratchet (`pyright --outputjson > report.json`, then `python scripts/ci/type_ratchet.py report.json`)
+- [ ] actionlint (`actionlint .github/workflows/*.yml`, plus the wrapper the actionlint workflow generates from `action.yml`)
+- [ ] zizmor (`zizmor --no-progress action.yml .github/workflows/`)
 - [ ] CI
 
 ## Bugs Discovered
