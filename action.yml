@@ -147,12 +147,21 @@ runs:
         DEPENDENCY_AUDIT_IGNORE_VULNS: ${{ inputs.ignore-vulns }}
       # Bash 3.2 compatible, so the tests run it on macOS's /bin/bash too.
       run: |
-        # shellcheck disable=SC2086,SC2206 # inputs split on whitespace, with globbing off
         shopt -s nullglob
+        # Whitespace-separated inputs are split with globbing off.
         set -f
-        patterns=($DEPENDENCY_AUDIT_MANIFESTS)
-        wheel_patterns=($DEPENDENCY_AUDIT_SDIST_WHEELS_FOR)
-        audit_options=($DEPENDENCY_AUDIT_AUDIT_OPTIONS)
+        patterns=()
+        for word in $DEPENDENCY_AUDIT_MANIFESTS; do
+          patterns+=("$word")
+        done
+        wheel_patterns=()
+        for word in $DEPENDENCY_AUDIT_SDIST_WHEELS_FOR; do
+          wheel_patterns+=("$word")
+        done
+        audit_options=()
+        for word in $DEPENDENCY_AUDIT_AUDIT_OPTIONS; do
+          audit_options+=("$word")
+        done
         ignore_args=()
         while IFS= read -r line; do
           for id in ${line%%#*}; do
@@ -172,8 +181,9 @@ runs:
               fi
               ;;
           esac
-          matches=($pattern)
-          manifests+=("${matches[@]}")
+          for match in $pattern; do
+            manifests+=("$match")
+          done
         done
         if [ "${#manifests[@]}" -eq 0 ]; then
           echo "no manifest matches '$DEPENDENCY_AUDIT_MANIFESTS'; nothing to audit" >&2
@@ -244,8 +254,9 @@ runs:
         wheel_manifests=()
         if [ -n "$DEPENDENCY_AUDIT_SDIST_WHEELS" ]; then
           for pattern in "${wheel_patterns[@]}"; do
-            matches=($pattern)
-            wheel_manifests+=("${matches[@]}")
+            for match in $pattern; do
+              wheel_manifests+=("$match")
+            done
           done
           wheel_names=$(awk '/^[A-Za-z0-9]/ { sub(/[^A-Za-z0-9._-].*$/, ""); printf "%s%s", sep, $0; sep = "," }' \
             "$DEPENDENCY_AUDIT_SDIST_WHEELS")
