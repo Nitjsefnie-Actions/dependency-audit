@@ -80,7 +80,7 @@ jobs:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
           # security-extended over the default pack: the action runs in other
-          # repositories' jobs and scripts/ci/release_dispatch.py turns a
+          # repositories' jobs and the release dispatch workflow turns a
           # dispatcher's input into tag and release writes, so the deeper
           # queries belong in every matrix entry.
           queries: security-extended
