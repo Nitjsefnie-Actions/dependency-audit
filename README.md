@@ -36,7 +36,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Audit dependencies
-        uses: Nitjsefnie-Actions/dependency-audit@<sha> # vX.Y.Z
+        uses: Nitjsefnie-Actions/dependency-audit@bc852022ab477a6c4b31d5434de10c4840822047 # v1.0.0
         with:
           manifests: 'requirements*.txt'
           pip-audit-requirements: 'requirements-pip-audit.txt'
