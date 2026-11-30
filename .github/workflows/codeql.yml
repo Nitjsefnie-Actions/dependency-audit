@@ -57,7 +57,7 @@ jobs:
 
     strategy:
       # One entry per language CodeQL analyses here: `python` for the
-      # scripts/ci modules and the suites, `actions` for the workflow files
+      # suites, `actions` for the workflow files
       # and the composite action.yml. matrix.language feeds the job name,
       # the init step's `languages:`, and the analyze step's `category:`,
       # so each entry lands as its own check.
