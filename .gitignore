@@ -5,7 +5,10 @@
 !action.yml
 !tests/
 tests/*
-!tests/test_action.py
+!tests/_action_harness.py
+!tests/test_action_audits.py
+!tests/test_action_install.py
+!tests/test_action_retry.py
 !tests/_util.py
 !tests/conftest.py
 !tests/test_release_dispatch.py
