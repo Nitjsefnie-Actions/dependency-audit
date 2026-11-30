@@ -55,8 +55,8 @@ case ${0##*/} in
       fi
       previous=$argument
     done
-    printf '%s\n' "PIP_FIND_LINKS=${PIP_FIND_LINKS-unset} PIP_ONLY_BINARY=${PIP_ONLY_BINARY-unset}" \
-      >> "$PIP_AUDIT_ENV_LOG"
+    printf 'PIP_FIND_LINKS=%s PIP_ONLY_BINARY=%s\n' \
+      "${PIP_FIND_LINKS-unset}" "${PIP_ONLY_BINARY-unset}" >> "$PIP_AUDIT_ENV_LOG"
     tool=PIP_AUDIT
     ;;
   *)
@@ -652,7 +652,8 @@ def test_a_pyproject_with_no_extras_fails(tmp_path, pyproject):
 
 @pytest.mark.parametrize('plus', ['%2B', '+'])
 def test_a_local_version_manifest_is_audited_with_its_public_release_on_osv(tmp_path, plus):
-    files = {'requirements-dev.txt': 'x\n', 'requirements-test.txt': TEST_MANIFEST.format(plus=plus)}
+    files = {'requirements-dev.txt': 'x\n',
+             'requirements-test.txt': TEST_MANIFEST.format(plus=plus)}
     run = _run_action(tmp_path, files, [CLEAN, '0|osv: file clean', '0|osv: release clean'],
                       manifests='requirements-dev.txt',
                       local_version_manifest='requirements-test.txt')
@@ -739,9 +740,8 @@ ruamel.yaml==0.18.6 ; python_version >= "3.9" \\
 '''
 
 
-@pytest.mark.parametrize('install_retry, retry_options', [('whole-command', []),
-                                                           ('pip', ['--retries', '8', '--timeout', '60']),
-                                                           ('none', [])])
+@pytest.mark.parametrize('install_retry, retry_options', [
+    ('whole-command', []), ('pip', ['--retries', '8', '--timeout', '60']), ('none', [])])
 def test_sdist_wheels_are_built_and_used_by_the_matching_manifests_only(
         tmp_path, install_retry, retry_options):
     files = {'backend/requirements.txt': 'x\n', 'requirements-test.txt': 'x\n',
@@ -813,7 +813,8 @@ def test_ignore_vulns_reach_every_invocation_in_order_without_their_comments(tmp
     ({'require_hashes': 'true', 'only_binary': 'true',
       'pip_audit_requirements': 'requirements/pip-audit.txt'},
      ['--require-hashes', '--only-binary=:all:'])])
-def test_the_install_reads_the_pip_audit_manifest_with_the_chosen_options(tmp_path, inputs, options):
+def test_the_install_reads_the_pip_audit_manifest_with_the_chosen_options(
+        tmp_path, inputs, options):
     run = _run_action(tmp_path, ('requirements.txt',), [CLEAN], **inputs)
     assert run.returncode == 0, run.stderr
     manifest = inputs.get('pip_audit_requirements', 'requirements-pip-audit.txt')
@@ -822,7 +823,8 @@ def test_the_install_reads_the_pip_audit_manifest_with_the_chosen_options(tmp_pa
 
 
 def test_whole_command_retries_a_failed_install_with_doubling_pauses(tmp_path):
-    run = _run_action(tmp_path, ('requirements.txt',), [CLEAN], ('3|err down', '3|err down', INSTALLED))
+    run = _run_action(tmp_path, ('requirements.txt',), [CLEAN],
+                      ('3|err down', '3|err down', INSTALLED))
     assert run.returncode == 0, run.stderr
     assert (len(run.pips), run.sleeps) == (3, [1, 2])
     assert 'exit 3, retrying in 1s\n' in run.stderr and 'exit 3, retrying in 2s\n' in run.stderr
