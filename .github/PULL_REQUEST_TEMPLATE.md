@@ -15,9 +15,9 @@ Section order is fixed. No new sections. Delete these comments before posting.
 ## Related Issues and Pull Requests
 <!-- required: claim the issue with `/claim` before you start, then name it
      here, plus any related work. Closing keywords ONLY here. The named issue
-     must be assigned to the PR author. The gate explains every mismatch and
-     closes when the layout fails or this section names no issue, and reopens
-     once fixed. GitHub auto-closes only on merge into the DEFAULT branch. -->
+     must be assigned to the PR author. The gate comments with every mismatch and
+     fails its check until an edit fixes it; it never closes or reopens a pull
+     request. GitHub auto-closes only on merge into the DEFAULT branch. -->
 
 Fixes #
 
@@ -35,9 +35,9 @@ Fixes #
      and say why when a gate was skipped. Add boxes for any other gate you ran;
      at most one sentence per box. If nothing was run, say so and why. -->
 
-- [ ] Test suite (`python3 -m pytest -n auto tests/`)
-- [ ] Lint and types (ruff, pycodestyle, pylint, pyright ratchet)
-- [ ] Workflow and action lint (actionlint and zizmor)
+- [ ] Test suite (`python -m pytest -n auto tests/`)
+- [ ] Python lint and types (`ruff check --select E9,F63,F7,F82 .`, pycodestyle, pylint, `scripts/ci/type_ratchet.py` over pyright)
+- [ ] Workflow and action lint (actionlint and zizmor over `.github/workflows/` and `action.yml`)
 - [ ] CI
 
 ## Bugs Discovered
