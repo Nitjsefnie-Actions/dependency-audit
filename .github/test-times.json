@@ -4,21 +4,17 @@
     "ubuntu-latest / Python 3.14": {
       "tests/test_action_audits.py": [
         5.51,
-        4.06
+        4.06,
+        2.43
       ],
       "tests/test_action_install.py": [
-        1.77
+        1.77,
+        0.71
       ],
       "tests/test_action_retry.py": [
         11.3,
         5.51,
         4.02
-      ],
-      "tests/test_release_dispatch.py": [
-        1.04
-      ],
-      "tests/test_type_ratchet.py": [
-        0.73
       ]
     },
     "ubuntu-latest / Python 3.15": {
@@ -33,12 +29,6 @@
         12.12,
         6.96,
         4.01
-      ],
-      "tests/test_release_dispatch.py": [
-        1.28
-      ],
-      "tests/test_type_ratchet.py": [
-        0.78
       ]
     },
     "macos-latest / Python 3.14": {
@@ -51,29 +41,19 @@
       ],
       "tests/test_action_retry.py": [
         22.49
-      ],
-      "tests/test_release_dispatch.py": [
-        1.38
-      ],
-      "tests/test_type_ratchet.py": [
-        0.76
       ]
     },
     "macos-latest / Python 3.15": {
       "tests/test_action_audits.py": [
-        8.18
+        8.18,
+        10.66
       ],
       "tests/test_action_install.py": [
         2.64
       ],
       "tests/test_action_retry.py": [
-        20.73
-      ],
-      "tests/test_release_dispatch.py": [
-        1.02
-      ],
-      "tests/test_type_ratchet.py": [
-        0.5
+        20.73,
+        14.09
       ]
     },
     "windows-latest / Python 3.14": {
@@ -85,12 +65,6 @@
       ],
       "tests/test_action_retry.py": [
         55.22
-      ],
-      "tests/test_release_dispatch.py": [
-        1.44
-      ],
-      "tests/test_type_ratchet.py": [
-        0.51
       ]
     },
     "windows-latest / Python 3.15": {
@@ -105,13 +79,6 @@
       "tests/test_action_retry.py": [
         75.05,
         54.49
-      ],
-      "tests/test_release_dispatch.py": [
-        2.83,
-        1.35
-      ],
-      "tests/test_type_ratchet.py": [
-        1.1
       ]
     }
   }
