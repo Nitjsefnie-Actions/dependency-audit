@@ -174,6 +174,7 @@ runs:
         fi
         printf 'python=%s\njavascript=%s\n' "$python" "$javascript" >> "$GITHUB_OUTPUT"
     - name: Set up Python
+      id: python
       if: steps.validate.outputs.python == 'true'
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
@@ -267,10 +268,31 @@ runs:
         pnpm_config_merge_git_branch_lockfiles: 'false'
       # lockfile_audit.mjs exits 75 for an attempt worth retrying.
       run: |
-        audit=(npm audit --json --package-lock-only --include=dev --include=optional --include=peer --workspaces=null)
+        audit=(npm audit --json --package-lock-only --offline=false --include=dev --include=optional --include=peer --workspaces=null)
+        # A copy of the lockfile outside the workspace is audited, so no workspace .npmrc or
+        # pnpm-workspace.yaml can route, skip or narrow it; the runner's own config still applies.
+        scratch=$(mktemp -d "$RUNNER_TEMP/lockfile-audit.XXXXXX")
+        copied=(package.json package-lock.json npm-shrinkwrap.json)
         if [ "$DEPENDENCY_AUDIT_MANAGER" = pnpm ]; then
           audit=(pnpm audit --json)
-        else
+          copied=(pnpm-lock.yaml)
+          # The workspace's ignore list, as pnpm itself reads it, is the one setting carried over.
+          status=0
+          pnpm config get audit --json > "$RUNNER_TEMP/pnpm-audit.json" 2> "$RUNNER_TEMP/pnpm-config.err" || status=$?
+          if [ "$status" -ne 0 ]; then
+            node "$DEPENDENCY_AUDIT_ACTION_PATH/lockfile_audit.mjs" filter "$RUNNER_TEMP/pnpm-config.err"
+            echo "pnpm config get audit exited $status: pnpm could not read the workspace's audit settings — the lockfile was NOT audited, so this run reports nothing about it"
+            exit 1
+          fi
+          printf '{"audit": %s}\n' "$(cat "$RUNNER_TEMP/pnpm-audit.json")" > "$scratch/pnpm-workspace.yaml"
+        fi
+        for file in "${copied[@]}"; do
+          if [ -f "$file" ]; then
+            cp -- "$file" "$scratch/"
+          fi
+        done
+        cd "$scratch"
+        if [ "$DEPENDENCY_AUDIT_MANAGER" = npm ]; then
           # npm refuses config get while a workspace setting is set, and no flag clears one.
           status=0
           npm config get workspace --workspaces=null > "$RUNNER_TEMP/npm-workspace.txt" 2>&1 || status=$?

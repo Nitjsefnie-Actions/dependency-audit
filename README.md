@@ -268,29 +268,47 @@ These steps run even when the Python audit in the same run failed, so one
 ecosystem's finding never hides the other's; the action still fails when
 either audit fails. Neither audit runs when the inputs are refused.
 
-**What each manager runs.** Both audit the workspace, the tree the job
-checked out, and neither installs, builds or executes any package or any code
-from the repository.
+**What each manager runs.** Both audit the lockfile of the workspace, the
+tree the job checked out, and neither installs, builds or executes any package
+or any code from the repository.
 
-- npm: nothing is installed. The npm that `node-version` bundles runs
-  `npm audit --json --package-lock-only --include=dev --include=optional --include=peer --workspaces=null`,
-  which audits `package-lock.json` without installing it. Before it,
-  `npm config get workspace --workspaces=null` runs: npm refuses that command
-  while its configuration names a `workspace`, and no flag or environment
-  variable clears one, so the step then prints npm's output and
+The audit runs on a copy, never in the workspace: the step copies the lockfile
+into a new directory under `$RUNNER_TEMP` and runs the manager there. A
+committed `.npmrc` therefore affects neither audit, and pnpm takes only its
+`audit` settings from `pnpm-workspace.yaml`, so no file a pull request adds can
+route the advisory request through a proxy, trust a certificate, skip the
+request or narrow what is audited. TLS trust and every network setting for the
+audit, a proxy included, come from the runner's own configuration: the
+environment (`HTTPS_PROXY`, `npm_config_*`, `pnpm_config_*`), the user and
+global npmrc, and pnpm's global `config.yaml`.
+
+- npm: nothing is installed. `package.json`, `package-lock.json` and
+  `npm-shrinkwrap.json` are copied, each when present, and the npm that
+  `node-version` bundles runs
+  `npm audit --json --package-lock-only --offline=false --include=dev --include=optional --include=peer --workspaces=null`
+  on the copy, which audits the lockfile without installing it. Before it,
+  `npm config get workspace --workspaces=null` runs on the copy: npm refuses
+  that command while the runner's configuration names a `workspace`, and no
+  flag or environment variable clears one, so the step then prints npm's output
+  and
   `npm config get workspace exited <code>: npm refused or failed the workspace check, as it does when its configuration names a workspace, which would audit only part of the lockfile — the lockfile was NOT audited, so this run reports nothing about it`
-  and fails before the audit.
+  and fails before the audit. A `workspace=` in the workspace's own `.npmrc`
+  is not read, so the whole lockfile is audited.
 - pnpm: `corepack enable`, then `corepack install --global pnpm@<pnpm-version>`,
   up to 3 attempts 10 seconds apart. A failed attempt prints
   `corepack install attempt <n> of 3 failed; retrying.`, and after the third
   the step prints
   `::error::Installing pnpm (corepack install of the pinned package manager) failed on all 3 attempts, so the job stopped before any step that uses pnpm.`
-  and fails, and no audit runs. Then `pnpm --version` runs, and the audit is
-  `pnpm audit --json`, which audits `pnpm-lock.yaml`.
+  and fails, and no audit runs. Then `pnpm --version` runs in the workspace,
+  and so does `pnpm config get audit --json`, pnpm's own reading of the
+  workspace's `audit` settings (an `auditConfig.ignoreGhsas` list among them),
+  which becomes the copy's `pnpm-workspace.yaml` beside a copy of
+  `pnpm-lock.yaml`. When that read fails, the step prints pnpm's stderr and
+  `pnpm config get audit exited <code>: pnpm could not read the workspace's audit settings — the lockfile was NOT audited, so this run reports nothing about it`
+  and fails. The audit is `pnpm audit --json` on the copy.
 
-Each step that runs a manager pins its settings in its own `env:`, because
-the environment outranks a project `.npmrc`, so a pull request's `.npmrc`
-cannot move them:
+Each step that runs a manager also pins its settings in its own `env:`, which
+outranks the runner's config files:
 
 | Variable | Value | Why |
 |---|---|---|
@@ -300,25 +318,30 @@ cannot move them:
 | `npm_config_ignore_scripts`, `pnpm_config_ignore_scripts` | `true` | Neither audit command runs lifecycle scripts today; the pin holds that if a later release changes it. |
 | `COREPACK_ENABLE_PROJECT_SPEC` | `0` | corepack never downloads the release `packageManager` names. |
 | `pnpm_config_ignore_pnpmfile` | `true` | No `.pnpmfile.cjs` runs. |
-| `pnpm_config_optional` | `true` | `optional: false` in `pnpm-workspace.yaml` cannot drop optional dependencies from the audit. |
-| `pnpm_config_lockfile_dir` | `.` | `lockfileDir` in `pnpm-workspace.yaml` cannot point the audit at another lockfile. |
-| `pnpm_config_git_branch_lockfile` | `false` | `gitBranchLockfile` cannot make the audit read a `pnpm-lock.<branch>.yaml` in place of `pnpm-lock.yaml`, on a branch or a detached HEAD. |
-| `pnpm_config_merge_git_branch_lockfiles` | `false` | `mergeGitBranchLockfiles` or `mergeGitBranchLockfilesBranchPattern` cannot fold a `pnpm-lock.<name>.yaml` over the versions `pnpm-lock.yaml` records. |
+| `pnpm_config_optional` | `true` | An `optional: false` setting cannot drop optional dependencies from the audit. |
+| `pnpm_config_lockfile_dir` | `.` | A `lockfileDir` setting cannot point the audit at another lockfile. |
+| `pnpm_config_git_branch_lockfile` | `false` | A `gitBranchLockfile` setting cannot make the audit read a `pnpm-lock.<branch>.yaml` in place of `pnpm-lock.yaml`, on a branch or a detached HEAD. |
+| `pnpm_config_merge_git_branch_lockfiles` | `false` | A `mergeGitBranchLockfiles` or `mergeGitBranchLockfilesBranchPattern` setting cannot fold a `pnpm-lock.<name>.yaml` over the versions `pnpm-lock.yaml` records. |
+
+`--offline=false` sits on npm's command line rather than in `env:` because an
+`offline=true` in the runner's npmrc or environment would otherwise make npm
+skip the advisory request and report clean, and an uppercase
+`NPM_CONFIG_OFFLINE` in the environment wins over a lowercase pin.
 
 The lockfile must therefore sit at the workspace root, the directory the job
-checked out: npm reads `package-lock.json` there, and with
-`pnpm_config_lockfile_dir` at `.` a `pnpm-lock.yaml` anywhere else is not
-found, so the audit fails as `unreadable` rather than passing.
+checked out: only the files named above are copied from there, so a lockfile
+anywhere else is not found, and the audit fails as `unreadable` rather than
+passing.
 
-The workspace also cannot narrow which packages the audit covers, as it
-cannot move the registry: a lockfile audit that skips a dependency type or a
-workspace reports that part clean without reading it. npm's command line
-outranks every config file, so its audit command carries the selection as
-flags: `--include=dev --include=optional --include=peer` undoes `omit=dev`,
-`omit=optional`, `omit=peer`, `production=true` and `only=prod`, and
-`--workspaces=null` undoes `workspaces=true` and `workspaces=false`. pnpm 12
-reads `production` and `dev` from no config file for `pnpm audit`, and its
-workspace filters only from its command line.
+The audit also covers every package the lockfile records: a lockfile audit
+that skips a dependency type or a workspace reports that part clean without
+reading it. npm's command line outranks every config file, so its audit
+command carries the selection as flags: `--include=dev --include=optional
+--include=peer` undoes `omit=dev`, `omit=optional`, `omit=peer`,
+`production=true` and `only=prod`, and `--workspaces=null` undoes
+`workspaces=true` and `workspaces=false`. pnpm 12 reads `production` and `dev`
+from no config file for `pnpm audit`, and its workspace filters only from its
+command line.
 
 **Verdicts.** The report and the manager's stderr go to `audit.json` and
 `audit.err` under `$RUNNER_TEMP`, never into the workspace. Each attempt is

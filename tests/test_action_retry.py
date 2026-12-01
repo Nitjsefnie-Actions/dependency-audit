@@ -34,8 +34,7 @@ def test_audit_step_reports_findings_immediately_without_a_retry(tmp_path):
 
 
 def test_audit_step_retries_a_reset_connection_then_succeeds(tmp_path):
-    failing = 'requirements-a-retry.txt'
-    clean = 'requirements-b-clean.txt'
+    failing, clean = 'requirements-a-retry.txt', 'requirements-b-clean.txt'
     result, calls, sleeps = _run_audit_step(
         tmp_path, ['1|err Connection reset by peer', '0|No vulnerabilities found',
                    '0|No vulnerabilities found'],
@@ -49,46 +48,6 @@ def test_audit_step_retries_a_reset_connection_then_succeeds(tmp_path):
     # manifest is audited once, after the failing manifest resolves.
     assert _audited_manifests(calls) == [failing, failing, clean], calls
     assert sleeps == ['15'], sleeps
-
-
-def test_audit_step_retries_a_503_service_unavailable(tmp_path):
-    result, calls, sleeps = _run_audit_step(
-        tmp_path, ['1|503 Service Unavailable', '0|No vulnerabilities found'],
-        ('requirements-test.txt',))
-    assert result.returncode == 0
-    assert _audited_manifests(calls) == ['requirements-test.txt'] * 2, calls
-    assert sleeps == ['15'], sleeps
-
-
-def test_audit_step_retries_a_429_too_many_requests(tmp_path):
-    result, calls, sleeps = _run_audit_step(
-        tmp_path, ['1|429 Too Many Requests', '0|No vulnerabilities found'],
-        ('requirements-test.txt',))
-    assert result.returncode == 0
-    assert _audited_manifests(calls) == ['requirements-test.txt'] * 2, calls
-    assert sleeps == ['15'], sleeps
-
-
-def test_audit_step_retries_a_pip_audit_service_error(tmp_path):
-    result, calls, sleeps = _run_audit_step(
-        tmp_path, ['1|pip_audit._service.interface.ServiceError: '
-                   'the vulnerability service is unavailable',
-                   '0|No vulnerabilities found'],
-        ('requirements-test.txt',))
-    assert result.returncode == 0
-    assert _audited_manifests(calls) == ['requirements-test.txt'] * 2, calls
-    assert sleeps == ['15'], sleeps
-
-
-def test_audit_step_exits_immediately_on_a_non_retryable_4xx(tmp_path):
-    result, calls, sleeps = _run_audit_step(
-        tmp_path, ['1|404 Client Error: Not Found for url: '
-                   'https://pypi.org/simple/pip-audit/'],
-        ('requirements-test.txt',))
-    assert result.returncode == 1
-    assert 'pip-audit failed with a non-retryable 4xx client error:\n404' in result.stderr
-    assert _audited_manifests(calls) == ['requirements-test.txt'], calls
-    assert sleeps == []
 
 
 def test_audit_step_exhausts_three_attempts_on_a_transport_failure(tmp_path):
@@ -136,14 +95,20 @@ CLASS_ROWS = [
     ('transport-and-service', '500 SERVER ERROR: oops', RETRY),
     ('transport-and-service', '502 bad gateway', RETRY),
     ('transport-and-service', '503 SERVICE UNAVAILABLE', RETRY),
+    ('transport-and-service', '503 Service Unavailable', RETRY),
     ('transport-and-service', '504 gateway timeout', RETRY),
     ('transport-and-service', '429 CLIENT ERROR: slow down', RETRY),
     ('transport-and-service', '429 too many requests', RETRY),
+    ('transport-and-service', '429 Too Many Requests', RETRY),
     ('transport-and-service', 'serviceerror: no answer', RETRY),
     ('transport-and-service', 'PIP_AUDIT._SERVICE.INTERFACE.SERVICEERROR: down', RETRY),
     ('transport-and-service', 'the audit raised ServiceError: after a space', RETRY),
+    ('transport-and-service', 'pip_audit._service.interface.ServiceError: the vulnerability'
+     ' service is unavailable', RETRY),
     ('transport-and-service', 'xServiceError: inside a word', FINDING),
     ('transport-and-service', '404 client error: not found', CLIENT_ERROR),
+    ('transport-and-service', '404 Client Error: Not Found for url: https://pypi.org/simple/x/',
+     CLIENT_ERROR),
     ('transport-and-service', '404 Client Error: Not Found\\nConnection reset by peer',
      CLIENT_ERROR),
     ('transport-and-service', '403 Client Error: Forbidden\\n429 Too Many Requests', RETRY),

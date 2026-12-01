@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ACTION = yaml.safe_load((ROOT / 'action.yml').read_text(encoding='utf-8'))
 
 # One double for every executable, told apart by the name it runs under. A
-# JavaScript tool logs each call with the pins it saw and replays the call-th
+# JavaScript tool logs each call with its directory and the pins it saw and replays the call-th
 # status, stdout and stderr files of its plan. Any other modelled call appends
 # "$*" to its tool's log and to the shared sequence log,
 # then replays the call-th "status|payload" line of its tool's plan: status
@@ -36,9 +36,10 @@ case ${0##*/} in
   npm | pnpm | corepack)
     tool=${0##*/}
     case "$tool $*" in
-      'npm audit --json --package-lock-only --include=dev --include=optional '\
-'--include=peer --workspaces=null' \
+      'npm audit --json --package-lock-only --offline=false --include=dev '\
+'--include=optional --include=peer --workspaces=null' \
           | 'npm config get workspace --workspaces=null' | 'pnpm audit --json' | 'pnpm --version' \
+          | 'pnpm config get audit --json' \
           | 'corepack enable' | 'corepack install --global pnpm@'* \
           | 'corepack install -g pnpm@'*) ;;
       *)
@@ -47,7 +48,7 @@ case ${0##*/} in
         ;;
     esac
     printf '%s\n' "$tool: $*" >> "$SEQUENCE_LOG"
-    printf '%s\t' "$tool $*" >> "$JS_ENV_LOG"
+    printf '%s\tdir=%s\t' "$tool $*" "${PWD##*/}" >> "$JS_ENV_LOG"
     for pin in npm_config_registry npm_config_strict_ssl npm_config_audit_level \
         npm_config_ignore_scripts COREPACK_ENABLE_PROJECT_SPEC pnpm_config_registry \
         pnpm_config_strict_ssl pnpm_config_audit_level pnpm_config_ignore_pnpmfile \
