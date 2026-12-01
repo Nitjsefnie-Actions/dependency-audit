@@ -5,7 +5,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const ATTEMPTS = 3;
-const COMMANDS = { npm: 'npm audit --json --package-lock-only', pnpm: 'pnpm audit --json' };
+const COMMANDS = {
+  npm: 'npm audit --json --package-lock-only --include=dev --include=optional --include=peer --workspaces=null',
+  pnpm: 'pnpm audit --json',
+};
 
 // Every lockfile or manager byte prints through this or the range check below,
 // so none can start a workflow command, end a line, or carry a percent sign or colon.

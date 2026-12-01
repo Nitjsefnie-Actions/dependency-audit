@@ -223,6 +223,8 @@ runs:
         pnpm_config_audit_level: 'low'
         pnpm_config_ignore_pnpmfile: 'true'
         pnpm_config_ignore_scripts: 'true'
+        pnpm_config_optional: 'true'
+        pnpm_config_lockfile_dir: '.'
       run: |
         corepack enable
         attempt=1
@@ -257,11 +259,22 @@ runs:
         pnpm_config_audit_level: 'low'
         pnpm_config_ignore_pnpmfile: 'true'
         pnpm_config_ignore_scripts: 'true'
+        pnpm_config_optional: 'true'
+        pnpm_config_lockfile_dir: '.'
       # lockfile_audit.mjs exits 75 for an attempt worth retrying.
       run: |
-        audit=(npm audit --json --package-lock-only)
+        audit=(npm audit --json --package-lock-only --include=dev --include=optional --include=peer --workspaces=null)
         if [ "$DEPENDENCY_AUDIT_MANAGER" = pnpm ]; then
           audit=(pnpm audit --json)
+        else
+          # npm refuses config get while a workspace setting is set, and no flag clears one.
+          status=0
+          npm config get workspace --workspaces=null > "$RUNNER_TEMP/npm-workspace.txt" 2>&1 || status=$?
+          if [ "$status" -ne 0 ]; then
+            node "$DEPENDENCY_AUDIT_ACTION_PATH/lockfile_audit.mjs" filter "$RUNNER_TEMP/npm-workspace.txt"
+            echo "npm config get workspace exited $status: npm refuses it while its configuration names a workspace, which would audit only part of the lockfile — the lockfile was NOT audited, so this run reports nothing about it"
+            exit 1
+          fi
         fi
         attempt=1
         while :; do

@@ -273,8 +273,13 @@ checked out, and neither installs, builds or executes any package or any code
 from the repository.
 
 - npm: nothing is installed. The npm that `node-version` bundles runs
-  `npm audit --json --package-lock-only`, which audits `package-lock.json`
-  without installing it.
+  `npm audit --json --package-lock-only --include=dev --include=optional --include=peer --workspaces=null`,
+  which audits `package-lock.json` without installing it. Before it,
+  `npm config get workspace --workspaces=null` runs: npm refuses that command
+  while its configuration names a `workspace`, and no flag or environment
+  variable clears one, so the step then prints npm's output and
+  `npm config get workspace exited <code>: npm refuses it while its configuration names a workspace, which would audit only part of the lockfile — the lockfile was NOT audited, so this run reports nothing about it`
+  and fails before the audit.
 - pnpm: `corepack enable`, then `corepack install --global pnpm@<pnpm-version>`,
   up to 3 attempts 10 seconds apart. A failed attempt prints
   `corepack install attempt <n> of 3 failed; retrying.`, and after the third
@@ -295,6 +300,18 @@ cannot move them:
 | `npm_config_ignore_scripts`, `pnpm_config_ignore_scripts` | `true` | Neither audit command runs lifecycle scripts today; the pin holds that if a later release changes it. |
 | `COREPACK_ENABLE_PROJECT_SPEC` | `0` | corepack never downloads the release `packageManager` names. |
 | `pnpm_config_ignore_pnpmfile` | `true` | No `.pnpmfile.cjs` runs. |
+| `pnpm_config_optional` | `true` | `optional: false` in `pnpm-workspace.yaml` cannot drop optional dependencies from the audit. |
+| `pnpm_config_lockfile_dir` | `.` | `lockfileDir` in `pnpm-workspace.yaml` cannot point the audit at another lockfile. |
+
+The workspace also cannot narrow which packages the audit covers, as it
+cannot move the registry: a lockfile audit that skips a dependency type or a
+workspace reports that part clean without reading it. npm's command line
+outranks every config file, so its audit command carries the selection as
+flags: `--include=dev --include=optional --include=peer` undoes `omit=dev`,
+`omit=optional`, `omit=peer`, `production=true` and `only=prod`, and
+`--workspaces=null` undoes `workspaces=true` and `workspaces=false`. pnpm 12
+reads `production` and `dev` from no config file for `pnpm audit`, and its
+workspace filters only from its command line.
 
 **Verdicts.** The report and the manager's stderr go to `audit.json` and
 `audit.err` under `$RUNNER_TEMP`, never into the workspace. Each attempt is
