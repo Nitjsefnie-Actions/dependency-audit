@@ -273,8 +273,8 @@ def test_every_javascript_call_carries_its_managers_pins(tmp_path, ecosystems):
     ('npm', ('package.json', 'package-lock.json'), ['package-lock.json', 'package.json']),
     ('npm', ('npm-shrinkwrap.json',), ['npm-shrinkwrap.json']),
     ('pnpm', ('package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml'), ['pnpm-lock.yaml'])])
-def test_the_audit_reads_a_copy_of_the_lockfile_and_no_workspace_config(tmp_path, ecosystems,
-                                                                         files, copied):
+def test_the_audit_reads_a_copy_of_the_lockfile_and_no_workspace_config(
+        tmp_path, ecosystems, files, copied):
     files = {name: f'{name} text\n' for name in files} | {'.npmrc': 'https-proxy=http://x:9\n'}
     expected = {name: f'{name} text\n' for name in copied}
     if ecosystems == 'npm':
