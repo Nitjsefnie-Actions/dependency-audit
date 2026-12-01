@@ -6,7 +6,7 @@ composite step runs them, with fakes only at the external boundary: pip-audit
 stub, and sleep, date and timeout (time) as BASH_ENV shell functions sharing a
 fake clock, because a Git Bash PATH stub for sleep never intercepts and the
 real sleep would run the backoff. Everything between them is the script text
-parsed out of action.yml, never retyped.
+parsed out of action.yml, or the tracked script it names, never retyped.
 """
 import os
 import re
@@ -192,6 +192,8 @@ def _action_bash(*, windows=None, environment=None):
 
 
 def _expression(value, inputs):
+    if value == '${{ github.action_path }}':
+        return str(ROOT)
     match = re.fullmatch(r'\$\{\{ inputs\.([a-z-]+) \}\}', value)
     assert match, f'the harness models only input expressions, not {value!r}'
     return inputs[match.group(1)]

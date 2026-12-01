@@ -3,6 +3,7 @@
 !LICENSE
 !README.md
 !action.yml
+!pip_audit.sh
 !tests/
 tests/*
 !tests/_action_harness.py
