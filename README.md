@@ -109,7 +109,7 @@ The example column names the consumers that set a non-default value.
 | `sdist-wheels` | `''` | A hash-pinned manifest whose packages are built into wheels from their sdists before any audit. | `'requirements-pyyaml.txt'` (claudit) |
 | `sdist-wheels-for` | `''` | Patterns, as in `manifests`, naming the manifests whose audit takes the `sdist-wheels` packages only from those wheels. | `'backend/requirements.txt requirements-test.txt'` (claudit) |
 | `ignore-vulns` | `''` | Advisory ids to ignore, separated by spaces or newlines. Text from `#` to the end of a line is a comment. Each id becomes `--ignore-vuln <id>` on every invocation. | none in use |
-| `ecosystems` | `'python'` | The audits to run, separated by spaces or newlines, each at most once: `python` (everything else on this page), `npm` (the workspace's `package-lock.json`) and `pnpm` (the workspace's `pnpm-lock.yaml`), never both `npm` and `pnpm`. | `'python npm'` (docs-hub) |
+| `ecosystems` | `'python'` | The audits to run, separated by spaces or newlines, each at most once: `python` (pip-audit, as [The install](#the-install), [What is audited](#what-is-audited) and [Retries](#retries) describe), `npm` (the workspace's `package-lock.json`) and `pnpm` (the workspace's `pnpm-lock.yaml`), never both `npm` and `pnpm`. | `'python npm'` (docs-hub) |
 | `node-version` | `'24.22.3'` | The Node that `actions/setup-node` sets up when `npm` or `pnpm` is listed; npm runs as the release that Node bundles. | none in use |
 | `pnpm-version` | `'12.23.0'` | The pnpm release corepack installs when `pnpm` is listed. A `package.json` whose `packageManager` names another release needs this set to match, or pnpm refuses to run. | none in use |
 
