@@ -191,6 +191,16 @@ def test_a_failed_python_audit_still_runs_the_pnpm_audit(tmp_path):
     assert [run.outcomes[step] for step in JS_STEPS] == ['success'] * 3
 
 
+@pytest.mark.parametrize('ecosystems', ['npm', 'pnpm'])
+def test_a_failed_node_setup_runs_no_javascript_step(tmp_path, ecosystems):
+    plans = {'npm': [(0, npm_report(), '')], 'corepack': INSTALLED,
+             'pnpm': [VERSION, (0, pnpm_report(), '')]}
+    run = _run_action(tmp_path, js_plans=plans, failing_uses=('node',), ecosystems=ecosystems)
+    assert (run.returncode, run.failed_step) == (1, 3)
+    assert [run.outcomes[step] for step in JS_STEPS] == ['failure', 'skipped', 'skipped']
+    assert calls(run) == []
+
+
 # --- What the audits may run (item 4). ---
 
 def test_corepack_retries_twice_ten_seconds_apart_then_stops_before_pnpm(tmp_path):

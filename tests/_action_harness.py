@@ -277,16 +277,20 @@ def _write(path, text):
     path.write_text(text, encoding='utf-8', newline='\n')
 
 
-def _run_action(tmp_path, files=(), audit_plan=(), pip_plan=(INSTALLED,), js_plans=None, **inputs):
+def _run_action(tmp_path, files=(), audit_plan=(), pip_plan=(INSTALLED,), js_plans=None,
+                failing_uses=(), **inputs):
     """Run the steps of action.yml in order, recording each one's outcome.
 
     A run: step whose if: holds runs, a uses: step whose if: holds counts as
     a success, and any other step is skipped. ``files`` maps workspace paths
     to their text, or names stand-in files. ``js_plans`` maps npm, pnpm and
-    corepack to their calls' (status, stdout, stderr).
+    corepack to their calls' (status, stdout, stderr). ``failing_uses`` names
+    the ids of uses: steps that fail when they run.
     ``inputs`` are action inputs by their Python names; the rest keep their
     action.yml defaults.
     """
+    assert set(failing_uses) <= {step.get('id') for step in ACTION['runs']['steps']
+                                 if 'uses' in step}, failing_uses
     workspace = tmp_path / 'workspace'
     workspace.mkdir()
     if not isinstance(files, dict):
@@ -347,7 +351,9 @@ def _run_action(tmp_path, files=(), audit_plan=(), pip_plan=(INSTALLED,), js_pla
         if not _condition(step.get('if', ''), steps, failed_step is not None):
             pass
         elif 'uses' in step:
-            outcome = 'success'
+            outcome = 'failure' if step.get('id') in failing_uses else 'success'
+            if outcome == 'failure' and failed_step is None:
+                returncode, failed_step = 1, index
         else:
             assert step['shell'] == 'bash', step['name']
             assert step['working-directory'] == '${{ github.workspace }}', step['name']
