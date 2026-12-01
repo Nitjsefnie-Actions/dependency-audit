@@ -1,9 +1,10 @@
 """The harness that runs the composite action's own run: text.
 
 _run_action runs the run: steps of action.yml in order, under bash as a
-composite step runs them, with fakes only at the external boundary: pip-audit
-(PyPI and the advisory services) and python (pip's network side) as one PATH
-stub, and sleep, date and timeout (time) as BASH_ENV shell functions sharing a
+composite step runs them, each when its if: holds, with fakes only at the
+external boundary: pip-audit (PyPI and the advisory services), python (pip's
+network side) and npm, pnpm and corepack (the registry) as one PATH stub, and
+sleep, date and timeout (time) as BASH_ENV shell functions sharing a
 fake clock, because a Git Bash PATH stub for sleep never intercepts and the
 real sleep would run the backoff. Everything between them is the script text
 parsed out of action.yml, or the tracked script it names, never retyped.
@@ -21,8 +22,10 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 ACTION = yaml.safe_load((ROOT / 'action.yml').read_text(encoding='utf-8'))
 
-# One double for both executables, told apart by the name it runs under. A
-# modelled call appends "$*" to its tool's log and to the shared sequence log,
+# One double for every executable, told apart by the name it runs under. A
+# JavaScript tool logs each call with the pins it saw and replays the call-th
+# status, stdout and stderr files of its plan. Any other modelled call appends
+# "$*" to its tool's log and to the shared sequence log,
 # then replays the call-th "status|payload" line of its tool's plan: status
 # "N@S" runs S seconds of fake time (the timeout fake counts it when it wraps
 # the call), and "hang" runs until a timeout kills it. A payload prefixed "err " goes to
@@ -30,6 +33,38 @@ ACTION = yaml.safe_load((ROOT / 'action.yml').read_text(encoding='utf-8'))
 _STUB = r"""#!/usr/bin/env bash
 set -e
 case ${0##*/} in
+  npm | pnpm | corepack)
+    tool=${0##*/}
+    case "$tool $*" in
+      'npm audit --json --package-lock-only' | 'pnpm audit --json' | 'pnpm --version' \
+          | 'corepack enable' | 'corepack install --global pnpm@'* \
+          | 'corepack install -g pnpm@'*) ;;
+      *)
+        echo "stub: unmodelled call: $tool $*" >&2
+        exit 97
+        ;;
+    esac
+    printf '%s\n' "$tool: $*" >> "$SEQUENCE_LOG"
+    printf '%s\t' "$tool $*" >> "$JS_ENV_LOG"
+    for pin in npm_config_registry npm_config_strict_ssl npm_config_audit_level \
+        npm_config_ignore_scripts COREPACK_ENABLE_PROJECT_SPEC pnpm_config_registry \
+        pnpm_config_strict_ssl pnpm_config_audit_level pnpm_config_ignore_pnpmfile \
+        pnpm_config_ignore_scripts; do
+      if [ -n "${!pin+set}" ]; then
+        printf '%s=%s\t' "$pin" "${!pin}"
+      fi
+    done >> "$JS_ENV_LOG"
+    echo >> "$JS_ENV_LOG"
+    call=$(( $(cat "$JS_PLANS/$tool.count") + 1 ))
+    printf '%s\n' "$call" > "$JS_PLANS/$tool.count"
+    if [ ! -f "$JS_PLANS/$tool-$call.status" ]; then
+      echo "stub: the $tool plan has no call $call" >&2
+      exit 99
+    fi
+    cat "$JS_PLANS/$tool-$call.out"
+    cat "$JS_PLANS/$tool-$call.err" >&2
+    exit "$(cat "$JS_PLANS/$tool-$call.status")"
+    ;;
   python)
     if [ "$#" -eq 2 ] && [ "$1" = -I ] && [ "$2" = - ]; then
       exec "$REAL_PYTHON" -I -
@@ -191,12 +226,50 @@ def _action_bash(*, windows=None, environment=None):
                        'install Git for Windows for action tests')
 
 
-def _expression(value, inputs):
+def _expression(value, inputs, steps):
+    assert isinstance(value, str), f'the harness models only string env values, not {value!r}'
+    if '${{' not in value:
+        return value
     if value == '${{ github.action_path }}':
         return str(ROOT)
+    match = re.fullmatch(r'\$\{\{ steps\.([a-z]+)\.outputs\.([a-z]+) \}\}', value)
+    if match:
+        return steps[match.group(1)]['outputs'].get(match.group(2), '')
     match = re.fullmatch(r'\$\{\{ inputs\.([a-z-]+) \}\}', value)
-    assert match, f'the harness models only input expressions, not {value!r}'
+    assert match, f'the harness models no expression {value!r}'
     return inputs[match.group(1)]
+
+
+def _condition(text, steps, failed):
+    """Evaluate an if: of the forms action.yml uses, as GitHub does.
+
+    Strings compare ignoring case, and an if: naming no status function also
+    requires success(), that no earlier step failed. Nothing cancels a run.
+    """
+    body = re.fullmatch(r'\$\{\{ (.*) \}\}', text)
+    body = body.group(1) if body else text
+    holds, status = True, False
+    for atom in body.split(' && ') if body else []:
+        if atom == '!cancelled()':
+            status = True
+            continue
+        match = re.fullmatch(
+            r"steps\.([a-z]+)\.(outcome|outputs\.([a-z]+)) (==|!=) '([a-z]*)'", atom)
+        assert match, f'the harness models no condition {atom!r}'
+        step = steps[match.group(1)]
+        actual = step['outputs'].get(match.group(3), '') if match.group(3) else step['outcome']
+        equal = actual.casefold() == match.group(5).casefold()
+        holds = holds and equal == (match.group(4) == '==')
+    return holds and (status or not failed)
+
+
+def _outputs(path):
+    outputs = {}
+    for line in path.read_text(encoding='utf-8').splitlines():
+        name, separator, value = line.partition('=')
+        assert separator, f'the harness models only name=value outputs, not {line!r}'
+        outputs[name] = value
+    return outputs
 
 
 def _write(path, text):
@@ -204,10 +277,13 @@ def _write(path, text):
     path.write_text(text, encoding='utf-8', newline='\n')
 
 
-def _run_action(tmp_path, files=(), audit_plan=(), pip_plan=(INSTALLED,), **inputs):
-    """Run every run: step of action.yml in order, stopping at a failed one.
+def _run_action(tmp_path, files=(), audit_plan=(), pip_plan=(INSTALLED,), js_plans=None, **inputs):
+    """Run the steps of action.yml in order, recording each one's outcome.
 
-    ``files`` maps workspace paths to their text, or names stand-in files.
+    A run: step whose if: holds runs, a uses: step whose if: holds counts as
+    a success, and any other step is skipped. ``files`` maps workspace paths
+    to their text, or names stand-in files. ``js_plans`` maps npm, pnpm and
+    corepack to their calls' (status, stdout, stderr).
     ``inputs`` are action inputs by their Python names; the rest keep their
     action.yml defaults.
     """
@@ -218,7 +294,13 @@ def _run_action(tmp_path, files=(), audit_plan=(), pip_plan=(INSTALLED,), **inpu
     for name, text in files.items():
         _write(workspace / name, text)
     stubs = tmp_path / 'stubs'
-    for tool in ('pip-audit', 'python'):
+    plans = tmp_path / 'js-plans'
+    for tool in ('npm', 'pnpm', 'corepack'):
+        _write(plans / f'{tool}.count', '0\n')
+        for call, (status, out, err) in enumerate((js_plans or {}).get(tool, ()), 1):
+            for suffix, text in (('status', f'{status}\n'), ('out', out), ('err', err)):
+                _write(plans / f'{tool}-{call}.{suffix}', text)
+    for tool in ('pip-audit', 'python', 'npm', 'pnpm', 'corepack'):
         _write(stubs / tool, _STUB)
         (stubs / tool).chmod(0o755)
     _write(tmp_path / 'bash-env.bash', _TIME_FUNCTIONS)
@@ -228,14 +310,15 @@ def _run_action(tmp_path, files=(), audit_plan=(), pip_plan=(INSTALLED,), **inpu
     runner_temp = tmp_path / 'runner-temp'
     runner_temp.mkdir()
     logs = {name: tmp_path / f'{name}.log'
-            for name in ('audit', 'audit-env', 'pip', 'sequence', 'sleep', 'timeout')}
+            for name in ('audit', 'audit-env', 'js-env', 'pip', 'sequence', 'sleep', 'timeout')}
 
     values = {name: spec['default'] for name, spec in ACTION['inputs'].items()}
     for name, value in inputs.items():
         assert name.replace('_', '-') in values, name
         values[name.replace('_', '-')] = value
     environment = {key: value for key, value in os.environ.items()
-                   if not key.startswith('PIP_')}
+                   if not key.upper().startswith(
+                       ('PIP_', 'NPM_CONFIG_', 'PNPM_CONFIG_', 'COREPACK_'))}
     environment.update(
         PATH=os.pathsep.join((str(stubs), environment['PATH'])),
         BASH_ENV=str(tmp_path / 'bash-env.bash'),
@@ -251,37 +334,53 @@ def _run_action(tmp_path, files=(), audit_plan=(), pip_plan=(INSTALLED,), **inpu
         PIP_PLAN=str(tmp_path / 'pip-plan.txt'),
         PIP_COUNT=str(tmp_path / 'pip.count'),
         PIP_LOG=str(logs['pip']),
+        JS_PLANS=str(plans),
+        JS_ENV_LOG=str(logs['js-env']),
         SEQUENCE_LOG=str(logs['sequence']),
         SLEEP_LOG=str(logs['sleep']),
         TIMEOUT_LOG=str(logs['timeout']))
 
     stdout, stderr, returncode, failed_step = '', '', 0, None
+    steps, outcomes = {}, {}
     for index, step in enumerate(ACTION['runs']['steps']):
-        if 'uses' in step:
-            continue
-        assert step['shell'] == 'bash', step['name']
-        assert step['working-directory'] == '${{ github.workspace }}', step['name']
-        script = tmp_path / f'step-{index}.sh'
-        _write(script, step['run'])
-        step_environment = dict(environment)
-        step_environment.update({key: _expression(value, values)
-                                 for key, value in step.get('env', {}).items()})
-        # A composite step's `shell: bash` is bash --noprofile --norc -eo pipefail {0}.
-        result = subprocess.run(
-            [_action_bash(), '--noprofile', '--norc', '-eo', 'pipefail', str(script)],
-            cwd=workspace, env=step_environment, capture_output=True, text=True,
-            timeout=120)
-        stdout += result.stdout
-        stderr += result.stderr
-        if result.returncode != 0:
-            returncode, failed_step = result.returncode, index
-            break
+        outcome, outputs = 'skipped', {}
+        if not _condition(step.get('if', ''), steps, failed_step is not None):
+            pass
+        elif 'uses' in step:
+            outcome = 'success'
+        else:
+            assert step['shell'] == 'bash', step['name']
+            assert step['working-directory'] == '${{ github.workspace }}', step['name']
+            script = tmp_path / f'step-{index}.sh'
+            _write(script, step['run'])
+            output = tmp_path / f'step-{index}.output'
+            _write(output, '')
+            step_environment = dict(environment, GITHUB_OUTPUT=str(output))
+            step_environment.update({key: _expression(value, values, steps)
+                                     for key, value in step.get('env', {}).items()})
+            # A composite step's `shell: bash` is bash --noprofile --norc -eo pipefail {0}.
+            result = subprocess.run(
+                [_action_bash(), '--noprofile', '--norc', '-eo', 'pipefail', str(script)],
+                cwd=workspace, env=step_environment, capture_output=True, text=True,
+                encoding='utf-8', timeout=120)
+            stdout += result.stdout
+            stderr += result.stderr
+            outputs = _outputs(output)
+            outcome = 'success' if result.returncode == 0 else 'failure'
+            if result.returncode != 0 and failed_step is None:
+                returncode, failed_step = result.returncode, index
+        outcomes[step['name']] = outcome
+        if 'id' in step:
+            steps[step['id']] = {'outcome': outcome, 'outputs': outputs}
 
     def lines(path):
         return path.read_text(encoding='utf-8').splitlines() if path.exists() else []
 
     run = SimpleNamespace(
         returncode=returncode, stdout=stdout, stderr=stderr, failed_step=failed_step,
+        outcomes=outcomes,
+        js_env=[(call, dict(pin.split('=', 1) for pin in pins.split('\t') if pin))
+                for call, _, pins in (line.partition('\t') for line in lines(logs['js-env']))],
         workspace=workspace, runner_temp=runner_temp,
         audits=[line.split() for line in lines(logs['audit'])],
         audit_env=lines(logs['audit-env']),
