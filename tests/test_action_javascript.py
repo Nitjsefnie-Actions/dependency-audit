@@ -269,6 +269,8 @@ NO_FIELD = 'unreadable — the report carried neither an error nor a vulnerabili
     ((0, 'null', ''), NO_FIELD),
     ((0, '{"vulnerabilities": []}', ''), NO_FIELD),
     ((1, npm_http(404), ''), f'unreachable — 404 Answer - POST {BULK_PRINTED} - x'),
+    ((1, '{"error": {"summary": "", "detail": ""}}', ''),
+     'unreachable — the error report gave no reason'),
     ((1, NPM_REFUSED, ''),
      f'unreachable — request to {BULK_PRINTED} failed? reason? connect ECONNREFUSED'
      ' 127.0.0.1?443')])
@@ -336,6 +338,8 @@ def test_npm_tries_three_times_with_two_30_second_sleeps(tmp_path):
     ((1, pnpm_http(503, 403), ''),
      f'unreachable — {pnpm_http_printed(503)}. {pnpm_http_printed(403)}'),
     ((1, pnpm_http(600), ''), f'unreachable — {pnpm_http_printed(600)}'),
+    ((1, pnpm_http(5031), ''), f'unreachable — {pnpm_http_printed(5031)}'),
+    ((1, '{"error": {"code": "ERR_PNPM_X"}}', ''), 'unreachable — the error report gave no reason'),
     ((1, json.dumps({'error': {'code': 'ECONNREFUSED', 'message': 'connect ECONNREFUSED'}}), ''),
      'unreachable — connect ECONNREFUSED')])
 def test_pnpm_verdicts_that_end_on_the_first_attempt(tmp_path, reply, line):

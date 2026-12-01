@@ -7,12 +7,13 @@ import { join } from 'node:path';
 const ATTEMPTS = 3;
 const COMMANDS = { npm: 'npm audit --json --package-lock-only', pnpm: 'pnpm audit --json' };
 
-// Every lockfile or manager byte prints through this, so none can start a
-// workflow command, end a line, or carry a percent sign or colon.
+// Every lockfile or manager byte prints through this or the range check below,
+// so none can start a workflow command, end a line, or carry a percent sign or colon.
 const safe = (value) => String(value).replace(/[^A-Za-z0-9@/._~+\- ]/gu, '?');
 const range = (value) => (/^[0-9A-Za-z.*<>=|, ~^+-]+$/.test(value) ? value : safe(value));
 const isMap = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const retryable = (status) => status === 429 || (status >= 500 && status <= 599);
+const unreachable = (reason) => ['unreachable', reason ? safe(reason) : 'the error report gave no reason'];
 const count = (number, noun) => `${number} ${noun}${number === 1 ? '' : 's'}`;
 
 function read(path) {
@@ -35,7 +36,7 @@ function npmVerdict(report, code) {
     if (report.error.code === 'ENOLOCK') return ['unreadable', 'the workspace has no package-lock.json'];
     const status = report.statusCode;
     if (Number.isInteger(status) && retryable(status)) return ['transient', `the advisory endpoint answered ${status}`];
-    return ['unreachable', safe(report.message ?? report.error.summary)];
+    return unreachable(report.message || report.error.summary);
   }
   if (!isMap(report.vulnerabilities)) return ['unreadable', 'the report carried neither an error nor a vulnerabilities field'];
   // Fail closed: only npm's info severity is below low.
@@ -52,11 +53,11 @@ function npmVerdict(report, code) {
 function pnpmVerdict(report, code) {
   if (report.error) {
     if (report.error.code === 'ERR_PNPM_AUDIT_NO_LOCKFILE') return ['unreadable', 'the workspace has no pnpm-lock.yaml'];
-    const statuses = [...String(report.error.message).matchAll(/responded with (\d{3})/g)].map((match) => Number(match[1]));
+    const statuses = [...String(report.error.message).matchAll(/responded with (\d{3})\b/g)].map((match) => Number(match[1]));
     if (statuses.length > 0 && statuses.every(retryable)) {
       return ['transient', `the advisory endpoint answered ${statuses.join(' and ')}`];
     }
-    return ['unreachable', safe(report.error.message)];
+    return unreachable(report.error.message);
   }
   if (!isMap(report.advisories)) return ['unreadable', 'the report carried neither an error nor an advisories field'];
   const advisories = Object.values(report.advisories);
