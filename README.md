@@ -8,6 +8,9 @@ checks every resolved version against the PyPI advisory database or OSV. The
 gate fails the build rather than filing an advisory: a red gate someone must
 look at beats a notification that piles up unread.
 
+The same action and job can also audit the workspace's npm or pnpm lockfile;
+see [The npm and pnpm audits](#the-npm-and-pnpm-audits).
+
 ## Usage
 
 Drop this workflow into `.github/workflows/audit.yml`. Every input is listed
@@ -53,6 +56,9 @@ jobs:
           sdist-wheels: ''
           sdist-wheels-for: ''
           ignore-vulns: ''
+          ecosystems: 'python'
+          node-version: '24.22.3'
+          pnpm-version: '12.23.0'
 ```
 
 The action takes no token or secret and does not check the repository out:
@@ -103,11 +109,19 @@ The example column names the consumers that set a non-default value.
 | `sdist-wheels` | `''` | A hash-pinned manifest whose packages are built into wheels from their sdists before any audit. | `'requirements-pyyaml.txt'` (claudit) |
 | `sdist-wheels-for` | `''` | Patterns, as in `manifests`, naming the manifests whose audit takes the `sdist-wheels` packages only from those wheels. | `'backend/requirements.txt requirements-test.txt'` (claudit) |
 | `ignore-vulns` | `''` | Advisory ids to ignore, separated by spaces or newlines. Text from `#` to the end of a line is a comment. Each id becomes `--ignore-vuln <id>` on every invocation. | none in use |
+| `ecosystems` | `'python'` | The audits to run, separated by spaces or newlines, each at most once: `python` (everything else on this page), `npm` (the workspace's `package-lock.json`) and `pnpm` (the workspace's `pnpm-lock.yaml`), never both `npm` and `pnpm`. | `'python npm'` (docs-hub) |
+| `node-version` | `'24.22.3'` | The Node that `actions/setup-node` sets up when `npm` or `pnpm` is listed; npm runs as the release that Node bundles. | none in use |
+| `pnpm-version` | `'12.23.0'` | The pnpm release corepack installs when `pnpm` is listed. A `package.json` whose `packageManager` names another release needs this set to match, or pnpm refuses to run. | none in use |
 
 `only-binary`, `require-hashes`, `project` and `pyproject-extras` take only
 `'true'` or `'false'`, and `install-retry`, `retry-on` and `audit-retry` only
 their listed values. Any other value fails the action before Python is set
-up, naming the input and the values it accepts.
+up, naming the input and the values it accepts. These inputs, and every other
+one above `ecosystems`, are read only when `ecosystems` lists `python`.
+
+An `ecosystems` value that is empty, names anything else, repeats a value or
+lists both `npm` and `pnpm` fails the action the same way, before any setup
+step: `input ecosystems must be one of: python npm pnpm (got '<value>')`.
 
 ## The install
 
@@ -242,6 +256,93 @@ When the schedule allows no further attempt, the step prints
 `pip-audit exhausted <n> attempts on <manifest> after a transport/service failure:`
 and the last attempt's output on stderr, and fails.
 
+## The npm and pnpm audits
+
+With `npm` or `pnpm` in `ecosystems`, `actions/setup-node` sets up
+`node-version` with `package-manager-cache: false`: setup-node v7.1.0 would
+otherwise cache npm on its own whenever `package.json` names npm in
+`packageManager`, and the action keeps no package cache, as it keeps no pip
+cache, because a cache changes only the speed.
+
+These steps run even when the Python audit in the same run failed, so one
+ecosystem's finding never hides the other's; the action still fails when
+either audit fails. Neither audit runs when the inputs are refused.
+
+**What each manager runs.** Both audit the workspace, the tree the job
+checked out, and neither installs, builds or executes any package or any code
+from the repository.
+
+- npm: nothing is installed. The npm that `node-version` bundles runs
+  `npm audit --json --package-lock-only`, which audits `package-lock.json`
+  without installing it.
+- pnpm: `corepack enable`, then `corepack install --global pnpm@<pnpm-version>`,
+  up to 3 attempts 10 seconds apart. A failed attempt prints
+  `corepack install attempt <n> of 3 failed; retrying.`, and after the third
+  the step prints
+  `::error::Installing pnpm (corepack install of the pinned package manager) failed on all 3 attempts, so the job stopped before any step that uses pnpm.`
+  and fails, and no audit runs. Then `pnpm --version` runs, and the audit is
+  `pnpm audit --json`, which audits `pnpm-lock.yaml`.
+
+Each step that runs a manager pins its settings in its own `env:`, because
+the environment outranks a project `.npmrc`, so a pull request's `.npmrc`
+cannot move them:
+
+| Variable | Value | Why |
+|---|---|---|
+| `npm_config_registry`, `pnpm_config_registry` | `https://registry.npmjs.org/` | The advisories come from the public registry, not one a pull request names. |
+| `npm_config_strict_ssl`, `pnpm_config_strict_ssl` | `true` | TLS checking cannot be turned off. |
+| `npm_config_audit_level`, `pnpm_config_audit_level` | `low` | Every finding of severity low or above counts; a higher bar would hide findings. |
+| `npm_config_ignore_scripts`, `pnpm_config_ignore_scripts` | `true` | Neither audit command runs lifecycle scripts today; the pin holds that if a later release changes it. |
+| `COREPACK_ENABLE_PROJECT_SPEC` | `0` | corepack never downloads the release `packageManager` names. |
+| `pnpm_config_ignore_pnpmfile` | `true` | No `.pnpmfile.cjs` runs. |
+
+**Verdicts.** The report and the manager's stderr go to `audit.json` and
+`audit.err` under `$RUNNER_TEMP`, never into the workspace. Each attempt is
+one of five verdicts, printed as
+`attempt <n> of 3, <command> exited <code>: <verdict> — <detail>`:
+
+- `clean`: no finding of severity low or above, and exit 0. An npm report of
+  `info` findings only is clean, as `npm audit --audit-level=low` passes it;
+  pnpm leaves `info` out of its report. The step passes.
+- `advisories`: an npm `vulnerabilities` entry of severity low or above, or a
+  non-empty pnpm `advisories` map, whatever the exit status. The step prints
+  one line per advisory and fails on the first attempt:
+  `  <name> <severity>: <title> (vulnerable <range>) <GHSA id>` for npm, one
+  per advisory in an entry's `via`, and
+  `  <module_name> <severity>: <title> (vulnerable <vulnerable_versions>, patched <patched_versions>) <github_advisory_id>`
+  for pnpm.
+- `transient`: an npm error report whose `statusCode` is 429 or 500-599, or a
+  pnpm error whose message says `responded with <NNN>` only with 429 or 5xx
+  statuses. The step retries after 30 seconds, at most 3 attempts in all,
+  then fails with `<detail> — the advisory endpoint was still unavailable after 3 attempts`.
+- `unreachable`: any other error report.
+- `unreadable`: `audit.json` is not JSON, the lockfile is missing, the report
+  carries neither an error nor a findings field, or it carries no finding
+  but the manager exited nonzero.
+
+`unreachable` and `unreadable` fail at once with
+`<detail> — the lockfile was NOT audited, so this run reports nothing about it`.
+`transient`, `unreachable` and `unreadable` print `audit.err` first.
+
+Only an HTTP 429 or 5xx is retried, the registry's own word that it is
+overloaded or failing, and a finding never is. Unlike the Python audit's
+default `retry-on`, a network error that carries no HTTP status
+(`ECONNRESET`, `ETIMEDOUT`, `EAI_AGAIN`, a refused connection) is
+`unreachable` and is not retried: npm 11.13.0's report for a refused
+connection carries a `message` and an `error` but no `statusCode`.
+
+**The output filter.** Everything these steps print that comes from the
+lockfile or a manager, every package name, version, title, range, error
+message and line of `audit.err` or of `pnpm --version`, prints with each
+character outside `A-Z a-z 0-9 @ / . _ ~ + -` and the space as `?`, one `?`
+per Unicode code point. A version range (npm's `range`, pnpm's
+`vulnerable_versions` and `patched_versions`) that wholly matches
+`^[0-9A-Za-z.*<>=|, ~^+-]+$` prints as it is, so `>=4.0.0 <4.17.21` stays
+readable; any other range is filtered too. So no lockfile byte or manager
+output can start a workflow command, end a line, or carry a percent sign or a
+colon into the log. The action's own messages and counts print as they are,
+and the Python audit's output is unchanged.
+
 ## An advisory with no fix yet
 
 Add its id to `ignore-vulns` with a `#` comment on the same line naming the
@@ -251,6 +352,10 @@ advisory, why it cannot be fixed yet, and what would clear it:
           ignore-vulns: |
             PYSEC-0000-00  # example: no fixed release; clears when 2.1 ships
 ```
+
+For pnpm, list the GHSA id under `auditConfig.ignoreGhsas` in
+`pnpm-workspace.yaml`, which pnpm reads from the audited workspace. npm has
+no ignore route: its audit fails until the lockfile moves past the advisory.
 
 Never silence the whole gate.
 

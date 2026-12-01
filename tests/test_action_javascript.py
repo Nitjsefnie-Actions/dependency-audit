@@ -1,0 +1,404 @@
+"""The npm and pnpm lockfile audits, run through the action's own run: text and real node."""
+import json
+
+import pytest
+from _action_harness import CLEAN, _run_action
+
+NPM = 'npm audit --json --package-lock-only'
+PNPM = 'pnpm audit --json'
+PIP_STEP = 'Install pip-audit and audit the manifests'
+AUDIT_STEP = 'Audit the JavaScript lockfile'
+JS_STEPS = ('Set up Node', 'Install pnpm', AUDIT_STEP)
+REGISTRY = 'https://registry.npmjs.org/'
+NPM_PINS = {'npm_config_registry': REGISTRY, 'npm_config_strict_ssl': 'true',
+            'npm_config_audit_level': 'low', 'npm_config_ignore_scripts': 'true'}
+PNPM_PINS = {'COREPACK_ENABLE_PROJECT_SPEC': '0', 'pnpm_config_registry': REGISTRY,
+             'pnpm_config_strict_ssl': 'true', 'pnpm_config_audit_level': 'low',
+             'pnpm_config_ignore_pnpmfile': 'true', 'pnpm_config_ignore_scripts': 'true'}
+INSTALLED = ((0, '', ''), (0, '', ''))
+VERSION = (0, '12.23.0\n', '')
+CLEAN_LINE = 'clean — no known vulnerability of severity low or above'
+NOT_AUDITED = ' — the lockfile was NOT audited, so this run reports nothing about it'
+UNAVAILABLE = ' — the advisory endpoint was still unavailable after 3 attempts'
+HOSTILE = 'x::error::y%0Az\nw: v'
+HOSTILE_PRINTED = 'x??error??y?0Az?w? v'
+LODASH = 'lodash high: Command Injection in lodash (vulnerable <4.17.21'
+LODASH_GHSA = 'GHSA-35jh-r3h4-6jhm'
+
+# The shapes npm 11.13.0 printed against a stub registry (headers trimmed).
+BULK = 'https://registry.npmjs.org/-/npm/v1/security/advisories/bulk'
+BULK_PRINTED = 'https?//registry.npmjs.org/-/npm/v1/security/advisories/bulk'
+
+
+def npm_http(status):
+    return json.dumps({'message': f'{status} Answer - POST {BULK} - x', 'method': 'POST',
+                       'uri': BULK, 'statusCode': status, 'body': {'error': 'x'},
+                       'error': {'summary': '', 'detail': ''}})
+
+
+NPM_REFUSED = json.dumps({
+    'message': f'request to {BULK} failed, reason: connect ECONNREFUSED 127.0.0.1:443',
+    'error': {'summary': '', 'detail': ''}})
+NPM_NO_LOCKFILE = json.dumps({'error': {
+    'code': 'ENOLOCK', 'summary': 'This command requires an existing lockfile.',
+    'detail': 'Try creating one first with: npm i --package-lock-only'}})
+
+
+def npm_entry(name, severity, title='Command Injection in lodash', vulnerable='<4.17.21',
+              ghsa=LODASH_GHSA):
+    advisory = {'source': 1106913, 'name': name, 'dependency': name, 'title': title,
+                'url': f'https://github.com/advisories/{ghsa}', 'severity': severity,
+                'cwe': ['CWE-77'], 'cvss': {'score': 7.2}, 'range': vulnerable}
+    return {'name': name, 'severity': severity, 'isDirect': True, 'via': [advisory],
+            'effects': [], 'range': '4.17.20', 'nodes': [f'node_modules/{name}'],
+            'fixAvailable': True}
+
+
+def npm_report(*entries):
+    return json.dumps({'auditReportVersion': 2,
+                       'vulnerabilities': {entry['name']: entry for entry in entries},
+                       'metadata': {'vulnerabilities': {'total': len(entries)}}})
+
+
+INFO = npm_entry('minimist', 'info', 'Prototype Pollution in minimist', '>=1.0.0 <1.2.6',
+                 'GHSA-vh95-rmgr-6w4m')
+
+# The shapes of Overflow's pnpm classifier (dependency-audit.yml lines 508-622).
+QUICK = 'https://registry.npmjs.org/-/npm/v1/security/audits/quick'
+
+
+def pnpm_http(*statuses):
+    message = '. '.join(f'The audit endpoint (at {QUICK}) responded with {status}: '
+                        '{"error":"x"}' for status in statuses)
+    return json.dumps({'error': {'code': 'ERR_PNPM_AUDIT_BAD_RESPONSE', 'message': message}})
+
+
+def pnpm_http_printed(status):
+    return (f'The audit endpoint ?at https?//registry.npmjs.org/-/npm/v1/security/audits/quick?'
+            f' responded with {status}? ??error???x??')
+
+
+PNPM_NO_LOCKFILE = json.dumps({'error': {
+    'code': 'ERR_PNPM_AUDIT_NO_LOCKFILE',
+    'message': 'No pnpm-lock.yaml found: Cannot audit a project without a lockfile'}})
+
+
+def pnpm_advisory(name='lodash', title='Command Injection in lodash', vulnerable='<4.17.21',
+                  patched='>=4.17.21', ghsa=LODASH_GHSA):
+    return {'findings': [{'version': '4.17.11', 'paths': [f'.>{name}']}], 'module_name': name,
+            'severity': 'high', 'title': title, 'vulnerable_versions': vulnerable,
+            'patched_versions': patched, 'github_advisory_id': ghsa}
+
+
+def pnpm_report(*advisories):
+    return json.dumps({
+        'actions': [], 'muted': [], 'metadata': {'vulnerabilities': {'high': len(advisories)}},
+        'advisories': {str(1106913 + index): item for index, item in enumerate(advisories)}})
+
+
+def run_npm(tmp_path, *attempts, **inputs):
+    inputs.setdefault('ecosystems', 'npm')
+    return _run_action(tmp_path, js_plans={'npm': list(attempts)}, **inputs)
+
+
+def run_pnpm(tmp_path, *attempts, corepack=INSTALLED, version=VERSION, **inputs):
+    plans = {'corepack': list(corepack), 'pnpm': [version, *attempts]}
+    return _run_action(tmp_path, js_plans=plans, ecosystems='pnpm', **inputs)
+
+
+def calls(run):
+    return [line for line in run.sequence
+            if line.split(':')[0] in ('npm', 'pnpm', 'corepack')]
+
+
+def attempt_lines(run):
+    return [line for line in run.stdout.splitlines() if line.startswith('attempt ')]
+
+
+# --- Validation and step selection (items 1 to 3). ---
+
+@pytest.mark.parametrize('value', ['', ' \n', 'node', 'python python', 'npm npm', 'npm pnpm',
+                                   'pnpm\npython\nnpm', 'Python', 'python,npm', 'python\tnpm'])
+def test_a_refused_ecosystems_value_fails_before_any_setup(tmp_path, value):
+    run = _run_action(tmp_path, ('requirements.txt',), [CLEAN], ecosystems=value)
+    assert (run.returncode, run.failed_step) == (1, 0)
+    assert run.stderr == f"input ecosystems must be one of: python npm pnpm (got '{value}')\n"
+    assert set(list(run.outcomes.values())[1:]) == {'skipped'}
+    assert run.sequence == []
+
+
+@pytest.mark.parametrize('ecosystems, python, node, pnpm', [
+    ('python', 'success', 'skipped', 'skipped'), ('npm', 'skipped', 'success', 'skipped'),
+    ('pnpm', 'skipped', 'success', 'success'), ('python npm', 'success', 'success', 'skipped'),
+    ('pnpm\n python\n', 'success', 'success', 'success')])
+def test_each_listed_ecosystem_selects_exactly_its_steps(tmp_path, ecosystems, python, node,
+                                                         pnpm):
+    reply = (0, npm_report() if pnpm == 'skipped' else pnpm_report(), '')
+    plans = {'npm': [reply], 'corepack': INSTALLED, 'pnpm': [VERSION, reply]}
+    run = _run_action(tmp_path, ('requirements.txt',), [CLEAN], js_plans=plans,
+                      ecosystems=ecosystems)
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert run.outcomes == {'Validate the inputs': 'success', 'Set up Python': python,
+                            PIP_STEP: python, 'Set up Node': node, 'Install pnpm': pnpm,
+                            AUDIT_STEP: node}
+    audits = ([f'pnpm: {PNPM[5:]}'] if pnpm == 'success'
+              else [f'npm: {NPM[4:]}'] if node == 'success' else [])
+    assert [line for line in calls(run) if ' audit ' in f' {line} '] == audits
+
+
+def test_the_default_sets_up_no_node_and_calls_no_javascript_tool(tmp_path):
+    run = _run_action(tmp_path, ('requirements.txt',), [CLEAN])
+    assert run.returncode == 0, run.stderr
+    assert [run.outcomes[step] for step in JS_STEPS] == ['skipped'] * 3
+    assert run.sequence == ['python: -m pip install -r requirements-pip-audit.txt',
+                            'pip-audit: --progress-spinner off --requirement requirements.txt']
+    assert run.js_env == []
+
+
+def test_without_python_its_inputs_are_not_read(tmp_path):
+    run = run_npm(tmp_path, (0, npm_report(), ''), only_binary='bogus', retry_on='bogus')
+    assert run.returncode == 0, run.stdout + run.stderr
+    (tmp_path / 'listed').mkdir()
+    refused = _run_action(tmp_path / 'listed', js_plans={}, ecosystems='npm python',
+                          only_binary='bogus')
+    assert (refused.returncode, refused.failed_step) == (1, 0)
+    assert "input only-binary must be one of: true false (got 'bogus')" in refused.stderr
+
+
+@pytest.mark.parametrize('python_fails', [False, True])
+@pytest.mark.parametrize('npm_fails', [False, True])
+def test_the_npm_audit_runs_whatever_the_python_audit_did(tmp_path, python_fails, npm_fails):
+    plan = ['1|Found 1 vulnerability' if python_fails else CLEAN]
+    reply = ((1, npm_report(npm_entry('lodash', 'high')), '') if npm_fails
+             else (0, npm_report(), ''))
+    run = _run_action(tmp_path, ('requirements.txt',), plan, js_plans={'npm': [reply]},
+                      ecosystems='python npm')
+    assert run.outcomes[PIP_STEP] == ('failure' if python_fails else 'success')
+    assert run.outcomes['Set up Node'] == 'success'
+    assert run.outcomes[AUDIT_STEP] == ('failure' if npm_fails else 'success')
+    assert calls(run) == [f'npm: {NPM[4:]}']
+    assert (run.returncode != 0) == (python_fails or npm_fails)
+    assert run.failed_step == (2 if python_fails else 5 if npm_fails else None)
+
+
+def test_a_failed_python_audit_still_runs_the_pnpm_audit(tmp_path):
+    plans = {'corepack': INSTALLED, 'pnpm': [VERSION, (0, pnpm_report(), '')]}
+    run = _run_action(tmp_path, ('requirements.txt',), ['1|Found 1 vulnerability'],
+                      js_plans=plans, ecosystems='python pnpm')
+    assert (run.returncode, run.failed_step) == (1, 2)
+    assert [run.outcomes[step] for step in JS_STEPS] == ['success'] * 3
+
+
+# --- What the audits may run (item 4). ---
+
+def test_corepack_retries_twice_ten_seconds_apart_then_stops_before_pnpm(tmp_path):
+    run = run_pnpm(tmp_path, corepack=[(0, '', '')] + [(1, '', 'Internal Error: down\n')] * 3)
+    assert (run.returncode, run.failed_step) == (1, 4)
+    assert calls(run) == ['corepack: enable'] + ['corepack: install --global pnpm@12.23.0'] * 3
+    assert run.sleeps == [10, 10]
+    assert run.stdout.splitlines() == [
+        'corepack install attempt 1 of 3 failed; retrying.',
+        'corepack install attempt 2 of 3 failed; retrying.',
+        '::error::Installing pnpm (corepack install of the pinned package manager) failed on'
+        ' all 3 attempts, so the job stopped before any step that uses pnpm.']
+    assert run.outcomes[AUDIT_STEP] == 'skipped'
+
+
+def test_corepack_installs_the_pnpm_version_input_after_one_retry(tmp_path):
+    run = run_pnpm(tmp_path, (0, pnpm_report(), ''),
+                   corepack=[(0, '', ''), (1, '', ''), (0, '', '')], pnpm_version='11.0.1')
+    assert run.returncode == 0, run.stdout
+    assert calls(run) == ['corepack: enable', 'corepack: install --global pnpm@11.0.1',
+                          'corepack: install --global pnpm@11.0.1', 'pnpm: --version',
+                          'pnpm: audit --json']
+    assert run.sleeps == [10]
+
+
+def test_pnpm_version_output_is_filtered_and_its_failure_stops_the_job(tmp_path):
+    run = run_pnpm(tmp_path, version=(1, f'ERR_PNPM_BAD_PM_VERSION {HOSTILE}\n', ''))
+    assert (run.returncode, run.failed_step) == (1, 4)
+    assert run.stdout.splitlines() == ['ERR_PNPM_BAD_PM_VERSION x??error??y?0Az', 'w? v']
+    assert run.outcomes[AUDIT_STEP] == 'skipped'
+
+
+@pytest.mark.parametrize('ecosystems', ['npm', 'pnpm'])
+def test_every_javascript_call_carries_its_managers_pins(tmp_path, ecosystems):
+    if ecosystems == 'npm':
+        run = run_npm(tmp_path, (1, npm_http(503), ''), (0, npm_report(), ''))
+        expected = [NPM, NPM]
+    else:
+        run = run_pnpm(tmp_path, (1, pnpm_http(503), ''), (0, pnpm_report(), ''))
+        expected = ['corepack enable', 'corepack install --global pnpm@12.23.0',
+                    'pnpm --version', PNPM, PNPM]
+    assert run.returncode == 0, run.stdout
+    assert [call for call, _ in run.js_env] == expected
+    for call, pins in run.js_env:
+        wanted = NPM_PINS if call.startswith('npm ') else PNPM_PINS
+        assert pins.items() >= wanted.items(), call
+
+
+def test_the_reports_stay_out_of_the_workspace(tmp_path):
+    run = run_npm(tmp_path, (0, npm_report(), 'npm warn x\n'),
+                  files={'audit.json': 'consumer file\n'})
+    assert run.returncode == 0, run.stdout
+    assert (run.workspace / 'audit.json').read_text(encoding='utf-8') == 'consumer file\n'
+    assert not (run.workspace / 'audit.err').exists()
+    report = json.loads((run.runner_temp / 'audit.json').read_text(encoding='utf-8'))
+    assert report['vulnerabilities'] == {}
+
+
+# --- npm's verdicts (item 5). ---
+
+NO_FIELD = 'unreadable — the report carried neither an error nor a vulnerabilities field'
+
+
+@pytest.mark.parametrize('reply, line', [
+    ((0, npm_report(), ''), CLEAN_LINE),
+    ((0, npm_report(INFO), ''), CLEAN_LINE),
+    ((1, npm_report(INFO), ''),
+     'unreadable — the report carried no finding of severity low or above but npm exited 1'),
+    ((1, NPM_NO_LOCKFILE, 'npm error code ENOLOCK\n'),
+     'unreadable — the workspace has no package-lock.json'),
+    ((1, '', 'npm error x\n'), 'unreadable — the audit produced no JSON report'),
+    ((0, '{"auditReportVersion": 2}', ''), NO_FIELD),
+    ((0, 'null', ''), NO_FIELD),
+    ((1, npm_http(404), ''), f'unreachable — 404 Answer - POST {BULK_PRINTED} - x'),
+    ((1, NPM_REFUSED, ''),
+     f'unreachable — request to {BULK_PRINTED} failed? reason? connect ECONNREFUSED'
+     ' 127.0.0.1?443')])
+def test_npm_verdicts_that_end_on_the_first_attempt(tmp_path, reply, line):
+    run = run_npm(tmp_path, reply)
+    printed = [f'attempt 1 of 3, {NPM} exited {reply[0]}: {line}']
+    if not line.startswith('clean'):
+        printed += [*reply[2].splitlines(), line.split(' — ', 1)[1] + NOT_AUDITED]
+    assert run.stdout.splitlines() == printed
+    assert run.sleeps == []
+    assert run.returncode == (0 if line.startswith('clean') else 1)
+
+
+@pytest.mark.parametrize('status, transient', [
+    (429, True), (500, True), (503, True), (599, True), (428, False), (430, False),
+    (499, False), (600, False), ('503', False)])
+def test_npm_retries_only_a_429_or_5xx_status(tmp_path, status, transient):
+    run = run_npm(tmp_path, (1, npm_http(status), ''), (0, npm_report(), ''))
+    assert run.returncode == (0 if transient else 1), run.stdout
+    assert len(attempt_lines(run)) == (2 if transient else 1)
+    assert run.sleeps == ([30] if transient else [])
+    verdict = 'transient — the advisory endpoint answered' if transient else 'unreachable — '
+    assert f'exited 1: {verdict}' in attempt_lines(run)[0]
+
+
+def test_npm_advisories_list_each_one_and_win_over_exit_0(tmp_path):
+    second = npm_entry('qs', 'low', 'Prototype Pollution in qs', '>=6.0.0 <6.2.4',
+                       'GHSA-gqgv-6jq5-jjj9')
+    dependent = {'name': 'app', 'severity': 'high', 'via': ['lodash'], 'range': '*'}
+    report = npm_report(npm_entry('lodash', 'high'), second, dependent, INFO)
+    run = run_npm(tmp_path, (0, report, ''))
+    assert run.returncode == 1
+    assert run.stdout.splitlines() == [
+        f'attempt 1 of 3, {NPM} exited 0: advisories — 3 vulnerable packages of severity low'
+        ' or above',
+        f'  {LODASH}) {LODASH_GHSA}',
+        '  qs low: Prototype Pollution in qs (vulnerable >=6.0.0 <6.2.4) GHSA-gqgv-6jq5-jjj9']
+    assert run.sleeps == []
+
+
+def test_npm_tries_three_times_with_two_30_second_sleeps(tmp_path):
+    run = run_npm(tmp_path, *[(1, npm_http(503), 'npm warn audit 503\n')] * 3)
+    assert run.returncode == 1
+    assert run.sleeps == [30, 30]
+    assert run.stdout.splitlines() == [
+        line for attempt in (1, 2, 3) for line in (
+            f'attempt {attempt} of 3, {NPM} exited 1: transient — the advisory endpoint'
+            ' answered 503',
+            'npm warn audit 503')] + ['the advisory endpoint answered 503' + UNAVAILABLE]
+
+
+# --- pnpm's verdicts (item 5). ---
+
+@pytest.mark.parametrize('reply, line', [
+    ((0, pnpm_report(), ''), CLEAN_LINE),
+    ((1, pnpm_report(), ''),
+     'unreadable — the report carried an empty advisories map but pnpm exited 1'),
+    ((1, PNPM_NO_LOCKFILE, ''), 'unreadable — the workspace has no pnpm-lock.yaml'),
+    ((1, '', ' ERROR  Unknown option\n'), 'unreadable — the audit produced no JSON report'),
+    ((0, '{"actions": []}', ''),
+     'unreadable — the report carried neither an error nor an advisories field'),
+    ((1, pnpm_http(404), ''), f'unreachable — {pnpm_http_printed(404)}'),
+    ((1, pnpm_http(503, 403), ''),
+     f'unreachable — {pnpm_http_printed(503)}. {pnpm_http_printed(403)}'),
+    ((1, pnpm_http(600), ''), f'unreachable — {pnpm_http_printed(600)}'),
+    ((1, json.dumps({'error': {'code': 'ECONNREFUSED', 'message': 'connect ECONNREFUSED'}}), ''),
+     'unreachable — connect ECONNREFUSED')])
+def test_pnpm_verdicts_that_end_on_the_first_attempt(tmp_path, reply, line):
+    run = run_pnpm(tmp_path, reply)
+    printed = ['12.23.0', f'attempt 1 of 3, {PNPM} exited {reply[0]}: {line}']
+    if not line.startswith('clean'):
+        printed += [*reply[2].splitlines(), line.split(' — ', 1)[1] + NOT_AUDITED]
+    assert run.stdout.splitlines() == printed
+    assert run.sleeps == []
+    assert run.returncode == (0 if line.startswith('clean') else 1)
+
+
+@pytest.mark.parametrize('statuses', [(503,), (429,), (503, 429), (500, 599)])
+def test_pnpm_retries_when_every_status_is_429_or_5xx(tmp_path, statuses):
+    run = run_pnpm(tmp_path, (1, pnpm_http(*statuses), ''), (0, pnpm_report(), ''))
+    assert run.returncode == 0, run.stdout
+    answered = ' and '.join(map(str, statuses))
+    assert attempt_lines(run)[0] == (
+        f'attempt 1 of 3, {PNPM} exited 1: transient — the advisory endpoint answered {answered}')
+    assert run.sleeps == [30]
+
+
+def test_pnpm_tries_three_times_then_fails(tmp_path):
+    run = run_pnpm(tmp_path, *[(1, pnpm_http(429), '')] * 3)
+    assert run.returncode == 1
+    assert len(attempt_lines(run)) == 3 and run.sleeps == [30, 30]
+    assert run.stdout.splitlines()[-1] == 'the advisory endpoint answered 429' + UNAVAILABLE
+
+
+def test_pnpm_advisories_list_each_one(tmp_path):
+    second = pnpm_advisory('minimist', 'Prototype Pollution', '<1.2.6', '>=1.2.6',
+                           'GHSA-vh95-rmgr-6w4m')
+    run = run_pnpm(tmp_path, (0, pnpm_report(pnpm_advisory(), second), ''))
+    assert run.returncode == 1
+    assert run.stdout.splitlines()[1:] == [
+        f'attempt 1 of 3, {PNPM} exited 0: advisories — 2 advisory findings',
+        f'  {LODASH}, patched >=4.17.21) {LODASH_GHSA}',
+        '  minimist high: Prototype Pollution (vulnerable <1.2.6, patched >=1.2.6)'
+        ' GHSA-vh95-rmgr-6w4m']
+
+
+# --- The output filter (item 6). ---
+
+def test_npm_prints_lockfile_and_manager_text_only_through_the_filter(tmp_path):
+    hostile = npm_entry(HOSTILE, 'high', HOSTILE + ' \U0001f600', '>=4.0.0 <4.17.21:',
+                        'GHSA-aaaa-bbbb-cccc')
+    readable = npm_entry('lodash', 'high', 'ok', '>=4.0.0 <4.17.21 || 5.x', LODASH_GHSA)
+    run = run_npm(tmp_path, (1, npm_report(hostile, readable), ''))
+    assert run.stdout.splitlines()[1:] == [
+        f'  {HOSTILE_PRINTED} high: {HOSTILE_PRINTED} ? (vulnerable ??4.0.0 ?4.17.21?)'
+        ' GHSA-aaaa-bbbb-cccc',
+        f'  lodash high: ok (vulnerable >=4.0.0 <4.17.21 || 5.x) {LODASH_GHSA}']
+    (tmp_path / 'retried').mkdir()
+    summary = json.dumps({'error': {'summary': HOSTILE.replace('\n', '')}})
+    retried = run_npm(tmp_path / 'retried',
+                      (1, npm_http(503), f'npm warn {HOSTILE}\n::error::raw\n'), (1, summary, ''))
+    assert retried.stdout.splitlines() == [
+        f'attempt 1 of 3, {NPM} exited 1: transient — the advisory endpoint answered 503',
+        'npm warn x??error??y?0Az', 'w? v', '??error??raw',
+        f'attempt 2 of 3, {NPM} exited 1: unreachable — x??error??y?0Azw? v',
+        'x??error??y?0Azw? v' + NOT_AUDITED]
+    for output in (run.stdout, retried.stdout):
+        assert not [line for line in output.splitlines() if line.startswith('::')]
+
+
+def test_pnpm_prints_lockfile_text_only_through_the_filter(tmp_path):
+    hostile = pnpm_advisory(HOSTILE, HOSTILE, '<1.0.0:', '>=1.0.0\n', 'GHSA-x:y')
+    run = run_pnpm(tmp_path, (1, pnpm_report(hostile, pnpm_advisory()), ''))
+    assert run.stdout.splitlines() == [
+        '12.23.0', f'attempt 1 of 3, {PNPM} exited 1: advisories — 2 advisory findings',
+        f'  {HOSTILE_PRINTED} high: {HOSTILE_PRINTED} (vulnerable ?1.0.0?, patched ??1.0.0?)'
+        ' GHSA-x?y',
+        f'  {LODASH}, patched >=4.17.21) {LODASH_GHSA}']
+    assert not [line for line in run.stdout.splitlines() if line.startswith('::')]

@@ -4,12 +4,14 @@
 !README.md
 !action.yml
 !pip_audit.sh
+!lockfile_audit.mjs
 !tests/
 tests/*
 !tests/_action_harness.py
 !tests/test_action_audits.py
 !tests/test_action_install.py
 !tests/test_action_retry.py
+!tests/test_action_javascript.py
 !tests/conftest.py
 !CODE_OF_CONDUCT.md
 !requirements-test.txt

@@ -1,7 +1,8 @@
 name: Dependency audit
 description: >-
   Install pip-audit from the consumer's pinned manifest and audit its
-  requirements manifests, retrying only transport and service failures.
+  requirements manifests, retrying only transport and service failures, and
+  audit the workspace's npm or pnpm lockfile when asked.
 author: Nitjsefnie
 inputs:
   manifests:
@@ -88,13 +89,29 @@ inputs:
       of a line is a comment. Each id becomes --ignore-vuln <id>.
     required: false
     default: ''
+  ecosystems:
+    description: >-
+      The audits to run, separated by spaces or newlines, each at most once:
+      python (pip-audit), npm (package-lock.json) or pnpm (pnpm-lock.yaml).
+    required: false
+    default: 'python'
+  node-version:
+    description: The Node actions/setup-node sets up when npm or pnpm is listed.
+    required: false
+    default: '24.22.3'
+  pnpm-version:
+    description: The pnpm release corepack installs when pnpm is listed.
+    required: false
+    default: '12.23.0'
 runs:
   using: composite
   steps:
     - name: Validate the inputs
+      id: validate
       shell: bash
       working-directory: ${{ github.workspace }}
       env:
+        DEPENDENCY_AUDIT_ECOSYSTEMS: ${{ inputs.ecosystems }}
         DEPENDENCY_AUDIT_ONLY_BINARY: ${{ inputs.only-binary }}
         DEPENDENCY_AUDIT_REQUIRE_HASHES: ${{ inputs.require-hashes }}
         DEPENDENCY_AUDIT_PROJECT: ${{ inputs.project }}
@@ -115,18 +132,54 @@ runs:
           echo "input $name must be one of: $* (got '$value')" >&2
           exit 1
         }
-        accept only-binary "$DEPENDENCY_AUDIT_ONLY_BINARY" true false
-        accept require-hashes "$DEPENDENCY_AUDIT_REQUIRE_HASHES" true false
-        accept project "$DEPENDENCY_AUDIT_PROJECT" true false
-        accept pyproject-extras "$DEPENDENCY_AUDIT_PYPROJECT_EXTRAS" true false
-        accept install-retry "$DEPENDENCY_AUDIT_INSTALL_RETRY" whole-command pip none
-        accept retry-on "$DEPENDENCY_AUDIT_RETRY_ON" transport-and-service transport index
-        accept audit-retry "$DEPENDENCY_AUDIT_AUDIT_RETRY" three-attempts window
+        refuse() {
+          echo "input ecosystems must be one of: python npm pnpm (got '$DEPENDENCY_AUDIT_ECOSYSTEMS')" >&2
+          exit 1
+        }
+        listed=' '
+        set -f
+        IFS=$' \n'
+        javascript=
+        for word in $DEPENDENCY_AUDIT_ECOSYSTEMS; do
+          case $listed in
+            *" $word "*) refuse ;;
+          esac
+          case $word in
+            python) ;;
+            npm | pnpm)
+              if [ -n "$javascript" ]; then
+                refuse
+              fi
+              javascript=$word
+              ;;
+            *) refuse ;;
+          esac
+          listed="$listed$word "
+        done
+        if [ "$listed" = ' ' ]; then
+          refuse
+        fi
+        python=false
+        case $listed in
+          *' python '*) python=true ;;
+        esac
+        if [ "$python" = true ]; then
+          accept only-binary "$DEPENDENCY_AUDIT_ONLY_BINARY" true false
+          accept require-hashes "$DEPENDENCY_AUDIT_REQUIRE_HASHES" true false
+          accept project "$DEPENDENCY_AUDIT_PROJECT" true false
+          accept pyproject-extras "$DEPENDENCY_AUDIT_PYPROJECT_EXTRAS" true false
+          accept install-retry "$DEPENDENCY_AUDIT_INSTALL_RETRY" whole-command pip none
+          accept retry-on "$DEPENDENCY_AUDIT_RETRY_ON" transport-and-service transport index
+          accept audit-retry "$DEPENDENCY_AUDIT_AUDIT_RETRY" three-attempts window
+        fi
+        printf 'python=%s\njavascript=%s\n' "$python" "$javascript" >> "$GITHUB_OUTPUT"
     - name: Set up Python
+      if: steps.validate.outputs.python == 'true'
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: ${{ inputs.python-version }}
     - name: Install pip-audit and audit the manifests
+      if: steps.validate.outputs.python == 'true'
       shell: bash
       working-directory: ${{ github.workspace }}
       # Inputs are data: they reach the script through env, never as text.
@@ -147,3 +200,79 @@ runs:
         DEPENDENCY_AUDIT_SDIST_WHEELS_FOR: ${{ inputs.sdist-wheels-for }}
         DEPENDENCY_AUDIT_IGNORE_VULNS: ${{ inputs.ignore-vulns }}
       run: . "$DEPENDENCY_AUDIT_ACTION_PATH/pip_audit.sh"
+    # The JavaScript steps run after a failed Python audit too, so neither
+    # ecosystem's finding hides the other's; the action still fails.
+    - name: Set up Node
+      id: node
+      if: ${{ !cancelled() && steps.validate.outcome == 'success' && steps.validate.outputs.javascript != '' }}
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: ${{ inputs.node-version }}
+        package-manager-cache: false
+    - name: Install pnpm
+      id: pnpm
+      if: ${{ !cancelled() && steps.validate.outcome == 'success' && steps.validate.outputs.javascript == 'pnpm' && steps.node.outcome == 'success' }}
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        DEPENDENCY_AUDIT_ACTION_PATH: ${{ github.action_path }}
+        DEPENDENCY_AUDIT_PNPM_VERSION: ${{ inputs.pnpm-version }}
+        COREPACK_ENABLE_PROJECT_SPEC: '0'
+        pnpm_config_registry: 'https://registry.npmjs.org/'
+        pnpm_config_strict_ssl: 'true'
+        pnpm_config_audit_level: 'low'
+        pnpm_config_ignore_pnpmfile: 'true'
+        pnpm_config_ignore_scripts: 'true'
+      run: |
+        corepack enable
+        attempt=1
+        until corepack install --global "pnpm@$DEPENDENCY_AUDIT_PNPM_VERSION"; do
+          if [ "$attempt" -eq 3 ]; then
+            echo "::error::Installing pnpm (corepack install of the pinned package manager) failed on all 3 attempts, so the job stopped before any step that uses pnpm."
+            exit 1
+          fi
+          echo "corepack install attempt $attempt of 3 failed; retrying."
+          attempt=$(( attempt + 1 ))
+          sleep 10
+        done
+        # pnpm quotes package.json's packageManager when it refuses it.
+        status=0
+        pnpm --version > "$RUNNER_TEMP/pnpm-version.txt" 2>&1 || status=$?
+        node "$DEPENDENCY_AUDIT_ACTION_PATH/lockfile_audit.mjs" filter "$RUNNER_TEMP/pnpm-version.txt"
+        exit "$status"
+    - name: Audit the JavaScript lockfile
+      if: ${{ !cancelled() && steps.validate.outcome == 'success' && steps.validate.outputs.javascript != '' && steps.node.outcome == 'success' && steps.pnpm.outcome != 'failure' }}
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        DEPENDENCY_AUDIT_ACTION_PATH: ${{ github.action_path }}
+        DEPENDENCY_AUDIT_MANAGER: ${{ steps.validate.outputs.javascript }}
+        npm_config_registry: 'https://registry.npmjs.org/'
+        npm_config_strict_ssl: 'true'
+        npm_config_audit_level: 'low'
+        npm_config_ignore_scripts: 'true'
+        COREPACK_ENABLE_PROJECT_SPEC: '0'
+        pnpm_config_registry: 'https://registry.npmjs.org/'
+        pnpm_config_strict_ssl: 'true'
+        pnpm_config_audit_level: 'low'
+        pnpm_config_ignore_pnpmfile: 'true'
+        pnpm_config_ignore_scripts: 'true'
+      # lockfile_audit.mjs exits 75 for an attempt worth retrying.
+      run: |
+        audit=(npm audit --json --package-lock-only)
+        if [ "$DEPENDENCY_AUDIT_MANAGER" = pnpm ]; then
+          audit=(pnpm audit --json)
+        fi
+        attempt=1
+        while :; do
+          code=0
+          "${audit[@]}" > "$RUNNER_TEMP/audit.json" 2> "$RUNNER_TEMP/audit.err" || code=$?
+          verdict=0
+          node "$DEPENDENCY_AUDIT_ACTION_PATH/lockfile_audit.mjs" "$DEPENDENCY_AUDIT_MANAGER" "$attempt" "$code" "$RUNNER_TEMP" \
+            || verdict=$?
+          if [ "$verdict" -ne 75 ]; then
+            exit "$verdict"
+          fi
+          attempt=$(( attempt + 1 ))
+          sleep 30
+        done

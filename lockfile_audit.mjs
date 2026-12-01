@@ -1,0 +1,103 @@
+// action.yml's JavaScript audit: `node lockfile_audit.mjs npm|pnpm ATTEMPT EXIT DIRECTORY`
+// classifies one attempt's DIRECTORY/audit.json, prints its verdict and exits 0 (clean),
+// 1 (failed) or 75 (transient, retried by action.yml); `filter FILE` prints FILE filtered.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const ATTEMPTS = 3;
+const COMMANDS = { npm: 'npm audit --json --package-lock-only', pnpm: 'pnpm audit --json' };
+
+// Every lockfile or manager byte prints through this, so none can start a
+// workflow command, end a line, or carry a percent sign or colon.
+const safe = (value) => String(value).replace(/[^A-Za-z0-9@/._~+\- ]/gu, '?');
+const range = (value) => (/^[0-9A-Za-z.*<>=|, ~^+-]+$/.test(value) ? value : safe(value));
+const isMap = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const retryable = (status) => status === 429 || (status >= 500 && status <= 599);
+const count = (number, noun) => `${number} ${noun}${number === 1 ? '' : 's'}`;
+
+function read(path) {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch {
+    return '';
+  }
+}
+
+function printFiltered(path) {
+  const text = read(path).replace(/\n$/, '');
+  if (text) {
+    for (const line of text.split('\n')) console.log(safe(line));
+  }
+}
+
+function npmVerdict(report, code) {
+  if (report.error) {
+    if (report.error.code === 'ENOLOCK') return ['unreadable', 'the workspace has no package-lock.json'];
+    const status = report.statusCode;
+    if (Number.isInteger(status) && retryable(status)) return ['transient', `the advisory endpoint answered ${status}`];
+    return ['unreachable', safe(report.message ?? report.error.summary)];
+  }
+  if (!isMap(report.vulnerabilities)) return ['unreadable', 'the report carried neither an error nor a vulnerabilities field'];
+  // Fail closed: only npm's info severity is below low.
+  const found = Object.values(report.vulnerabilities).filter((entry) => entry?.severity !== 'info');
+  const listing = found.flatMap((entry) => (Array.isArray(entry?.via) ? entry.via : []))
+    .filter(isMap)
+    .map((advisory) => `  ${safe(advisory.name)} ${safe(advisory.severity)}: ${safe(advisory.title)}`
+      + ` (vulnerable ${range(advisory.range)}) ${safe(String(advisory.url).split('/').pop())}`);
+  if (found.length > 0) return ['advisories', `${count(found.length, 'vulnerable package')} of severity low or above`, listing];
+  if (code === '0') return ['clean', 'no known vulnerability of severity low or above'];
+  return ['unreadable', `the report carried no finding of severity low or above but npm exited ${code}`];
+}
+
+function pnpmVerdict(report, code) {
+  if (report.error) {
+    if (report.error.code === 'ERR_PNPM_AUDIT_NO_LOCKFILE') return ['unreadable', 'the workspace has no pnpm-lock.yaml'];
+    const statuses = [...String(report.error.message).matchAll(/responded with (\d{3})/g)].map((match) => Number(match[1]));
+    if (statuses.length > 0 && statuses.every(retryable)) {
+      return ['transient', `the advisory endpoint answered ${statuses.join(' and ')}`];
+    }
+    return ['unreachable', safe(report.error.message)];
+  }
+  if (!isMap(report.advisories)) return ['unreadable', 'the report carried neither an error nor an advisories field'];
+  const advisories = Object.values(report.advisories);
+  const listing = advisories.filter(isMap).map((advisory) => `  ${safe(advisory.module_name)} ${safe(advisory.severity)}:`
+    + ` ${safe(advisory.title)} (vulnerable ${range(advisory.vulnerable_versions)},`
+    + ` patched ${range(advisory.patched_versions)}) ${safe(advisory.github_advisory_id)}`);
+  if (advisories.length > 0) return ['advisories', count(advisories.length, 'advisory finding'), listing];
+  if (code === '0') return ['clean', 'no known vulnerability of severity low or above'];
+  return ['unreadable', `the report carried an empty advisories map but pnpm exited ${code}`];
+}
+
+function audit(manager, attempt, code, directory) {
+  let report;
+  try {
+    report = JSON.parse(readFileSync(join(directory, 'audit.json'), 'utf8')) ?? {};
+  } catch {
+    report = undefined;
+  }
+  const [verdict, detail, listing] = report === undefined
+    ? ['unreadable', 'the audit produced no JSON report']
+    : (manager === 'npm' ? npmVerdict : pnpmVerdict)(report, code);
+  console.log(`attempt ${attempt} of ${ATTEMPTS}, ${COMMANDS[manager]} exited ${code}: ${verdict} — ${detail}`);
+  if (verdict === 'clean') return 0;
+  if (verdict === 'advisories') {
+    for (const line of listing) console.log(line);
+    return 1;
+  }
+  printFiltered(join(directory, 'audit.err'));
+  if (verdict !== 'transient') {
+    console.log(`${detail} — the lockfile was NOT audited, so this run reports nothing about it`);
+    return 1;
+  }
+  if (Number(attempt) < ATTEMPTS) return 75;
+  console.log(`${detail} — the advisory endpoint was still unavailable after ${ATTEMPTS} attempts`);
+  return 1;
+}
+
+// exitCode rather than exit(), which can cut off output still queued on a Windows pipe.
+const [mode, ...rest] = process.argv.slice(2);
+if (mode === 'filter') {
+  printFiltered(rest[0]);
+} else {
+  process.exitCode = audit(mode, ...rest);
+}
