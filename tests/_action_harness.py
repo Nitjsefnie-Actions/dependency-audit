@@ -36,7 +36,9 @@ case ${0##*/} in
   npm | pnpm | corepack)
     tool=${0##*/}
     case "$tool $*" in
-      'npm audit --json --package-lock-only' | 'pnpm audit --json' | 'pnpm --version' \
+      'npm audit --json --package-lock-only --include=dev --include=optional '\
+'--include=peer --workspaces=null' \
+          | 'npm config get workspace --workspaces=null' | 'pnpm audit --json' | 'pnpm --version' \
           | 'corepack enable' | 'corepack install --global pnpm@'* \
           | 'corepack install -g pnpm@'*) ;;
       *)
@@ -49,7 +51,7 @@ case ${0##*/} in
     for pin in npm_config_registry npm_config_strict_ssl npm_config_audit_level \
         npm_config_ignore_scripts COREPACK_ENABLE_PROJECT_SPEC pnpm_config_registry \
         pnpm_config_strict_ssl pnpm_config_audit_level pnpm_config_ignore_pnpmfile \
-        pnpm_config_ignore_scripts; do
+        pnpm_config_ignore_scripts pnpm_config_optional pnpm_config_lockfile_dir; do
       if [ -n "${!pin+set}" ]; then
         printf '%s=%s\t' "$pin" "${!pin}"
       fi

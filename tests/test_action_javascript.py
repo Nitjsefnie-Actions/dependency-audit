@@ -4,7 +4,10 @@ import json
 import pytest
 from _action_harness import CLEAN, _run_action
 
-NPM = 'npm audit --json --package-lock-only'
+NPM = ('npm audit --json --package-lock-only --include=dev --include=optional --include=peer'
+       ' --workspaces=null')
+WORKSPACE_GET = 'npm config get workspace --workspaces=null'
+WORKSPACE_UNSET = (0, '\n', '')
 PNPM = 'pnpm audit --json'
 PIP_STEP = 'Install pip-audit and audit the manifests'
 AUDIT_STEP = 'Audit the JavaScript lockfile'
@@ -14,7 +17,8 @@ NPM_PINS = {'npm_config_registry': REGISTRY, 'npm_config_strict_ssl': 'true',
             'npm_config_audit_level': 'low', 'npm_config_ignore_scripts': 'true'}
 PNPM_PINS = {'COREPACK_ENABLE_PROJECT_SPEC': '0', 'pnpm_config_registry': REGISTRY,
              'pnpm_config_strict_ssl': 'true', 'pnpm_config_audit_level': 'low',
-             'pnpm_config_ignore_pnpmfile': 'true', 'pnpm_config_ignore_scripts': 'true'}
+             'pnpm_config_ignore_pnpmfile': 'true', 'pnpm_config_ignore_scripts': 'true',
+             'pnpm_config_optional': 'true', 'pnpm_config_lockfile_dir': '.'}
 INSTALLED = ((0, '', ''), (0, '', ''))
 VERSION = (0, '12.23.0\n', '')
 CLEAN_LINE = 'clean — no known vulnerability of severity low or above'
@@ -96,9 +100,9 @@ def pnpm_report(*advisories):
         'advisories': {str(1106913 + index): item for index, item in enumerate(advisories)}})
 
 
-def run_npm(tmp_path, *attempts, **inputs):
+def run_npm(tmp_path, *attempts, workspace=WORKSPACE_UNSET, **inputs):
     inputs.setdefault('ecosystems', 'npm')
-    return _run_action(tmp_path, js_plans={'npm': list(attempts)}, **inputs)
+    return _run_action(tmp_path, js_plans={'npm': [workspace, *attempts]}, **inputs)
 
 
 def run_pnpm(tmp_path, *attempts, corepack=INSTALLED, version=VERSION, **inputs):
@@ -136,7 +140,7 @@ def test_a_refused_ecosystems_value_fails_before_any_setup(tmp_path, value):
 def test_each_listed_ecosystem_selects_exactly_its_steps(tmp_path, ecosystems, python, node,
                                                          pnpm):
     reply = (0, npm_report() if pnpm == 'skipped' else pnpm_report(), '')
-    plans = {'npm': [reply], 'corepack': INSTALLED, 'pnpm': [VERSION, reply]}
+    plans = {'npm': [WORKSPACE_UNSET, reply], 'corepack': INSTALLED, 'pnpm': [VERSION, reply]}
     run = _run_action(tmp_path, ('requirements.txt',), [CLEAN], js_plans=plans,
                       ecosystems=ecosystems)
     assert run.returncode == 0, run.stdout + run.stderr
@@ -173,12 +177,13 @@ def test_the_npm_audit_runs_whatever_the_python_audit_did(tmp_path, python_fails
     plan = ['1|Found 1 vulnerability' if python_fails else CLEAN]
     reply = ((1, npm_report(npm_entry('lodash', 'high')), '') if npm_fails
              else (0, npm_report(), ''))
-    run = _run_action(tmp_path, ('requirements.txt',), plan, js_plans={'npm': [reply]},
+    run = _run_action(tmp_path, ('requirements.txt',), plan,
+                      js_plans={'npm': [WORKSPACE_UNSET, reply]},
                       ecosystems='python npm')
     assert run.outcomes[PIP_STEP] == ('failure' if python_fails else 'success')
     assert run.outcomes['Set up Node'] == 'success'
     assert run.outcomes[AUDIT_STEP] == ('failure' if npm_fails else 'success')
-    assert calls(run) == [f'npm: {NPM[4:]}']
+    assert calls(run) == [f'npm: {WORKSPACE_GET[4:]}', f'npm: {NPM[4:]}']
     assert (run.returncode != 0) == (python_fails or npm_fails)
     assert run.failed_step == (2 if python_fails else 5 if npm_fails else None)
 
@@ -240,7 +245,7 @@ def test_pnpm_version_output_is_filtered_and_its_failure_stops_the_job(tmp_path)
 def test_every_javascript_call_carries_its_managers_pins(tmp_path, ecosystems):
     if ecosystems == 'npm':
         run = run_npm(tmp_path, (1, npm_http(503), ''), (0, npm_report(), ''))
-        expected = [NPM, NPM]
+        expected = [WORKSPACE_GET, NPM, NPM]
     else:
         run = run_pnpm(tmp_path, (1, pnpm_http(503), ''), (0, pnpm_report(), ''))
         expected = ['corepack enable', 'corepack install --global pnpm@12.23.0',
@@ -250,6 +255,17 @@ def test_every_javascript_call_carries_its_managers_pins(tmp_path, ecosystems):
     for call, pins in run.js_env:
         wanted = NPM_PINS if call.startswith('npm ') else PNPM_PINS
         assert pins.items() >= wanted.items(), call
+
+
+def test_an_npm_workspace_setting_stops_the_job_before_the_audit(tmp_path):
+    refusal = (1, '', 'npm error code ENOWORKSPACES\nnpm error ::error::x%0A\n')
+    run = run_npm(tmp_path, workspace=refusal)
+    assert (run.returncode, run.failed_step) == (1, 5)
+    assert calls(run) == [f'npm: {WORKSPACE_GET[4:]}']
+    assert run.stdout.splitlines() == [
+        'npm error code ENOWORKSPACES', 'npm error ??error??x?0A',
+        'npm config get workspace exited 1: npm refuses it while its configuration names a'
+        ' workspace, which would audit only part of the lockfile' + NOT_AUDITED]
 
 
 def test_the_reports_stay_out_of_the_workspace(tmp_path):
