@@ -51,7 +51,8 @@ case ${0##*/} in
     for pin in npm_config_registry npm_config_strict_ssl npm_config_audit_level \
         npm_config_ignore_scripts COREPACK_ENABLE_PROJECT_SPEC pnpm_config_registry \
         pnpm_config_strict_ssl pnpm_config_audit_level pnpm_config_ignore_pnpmfile \
-        pnpm_config_ignore_scripts pnpm_config_optional pnpm_config_lockfile_dir; do
+        pnpm_config_ignore_scripts pnpm_config_optional pnpm_config_lockfile_dir \
+        pnpm_config_git_branch_lockfile pnpm_config_merge_git_branch_lockfiles; do
       if [ -n "${!pin+set}" ]; then
         printf '%s=%s\t' "$pin" "${!pin}"
       fi

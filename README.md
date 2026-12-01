@@ -278,7 +278,7 @@ from the repository.
   `npm config get workspace --workspaces=null` runs: npm refuses that command
   while its configuration names a `workspace`, and no flag or environment
   variable clears one, so the step then prints npm's output and
-  `npm config get workspace exited <code>: npm refuses it while its configuration names a workspace, which would audit only part of the lockfile — the lockfile was NOT audited, so this run reports nothing about it`
+  `npm config get workspace exited <code>: npm refused or failed the workspace check, as it does when its configuration names a workspace, which would audit only part of the lockfile — the lockfile was NOT audited, so this run reports nothing about it`
   and fails before the audit.
 - pnpm: `corepack enable`, then `corepack install --global pnpm@<pnpm-version>`,
   up to 3 attempts 10 seconds apart. A failed attempt prints
@@ -302,6 +302,13 @@ cannot move them:
 | `pnpm_config_ignore_pnpmfile` | `true` | No `.pnpmfile.cjs` runs. |
 | `pnpm_config_optional` | `true` | `optional: false` in `pnpm-workspace.yaml` cannot drop optional dependencies from the audit. |
 | `pnpm_config_lockfile_dir` | `.` | `lockfileDir` in `pnpm-workspace.yaml` cannot point the audit at another lockfile. |
+| `pnpm_config_git_branch_lockfile` | `false` | `gitBranchLockfile` cannot make the audit read a `pnpm-lock.<branch>.yaml` in place of `pnpm-lock.yaml`, on a branch or a detached HEAD. |
+| `pnpm_config_merge_git_branch_lockfiles` | `false` | `mergeGitBranchLockfiles` or `mergeGitBranchLockfilesBranchPattern` cannot fold a `pnpm-lock.<name>.yaml` over the versions `pnpm-lock.yaml` records. |
+
+The lockfile must therefore sit at the workspace root, the directory the job
+checked out: npm reads `package-lock.json` there, and with
+`pnpm_config_lockfile_dir` at `.` a `pnpm-lock.yaml` anywhere else is not
+found, so the audit fails as `unreadable` rather than passing.
 
 The workspace also cannot narrow which packages the audit covers, as it
 cannot move the registry: a lockfile audit that skips a dependency type or a

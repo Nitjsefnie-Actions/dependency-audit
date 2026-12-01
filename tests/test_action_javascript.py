@@ -18,7 +18,9 @@ NPM_PINS = {'npm_config_registry': REGISTRY, 'npm_config_strict_ssl': 'true',
 PNPM_PINS = {'COREPACK_ENABLE_PROJECT_SPEC': '0', 'pnpm_config_registry': REGISTRY,
              'pnpm_config_strict_ssl': 'true', 'pnpm_config_audit_level': 'low',
              'pnpm_config_ignore_pnpmfile': 'true', 'pnpm_config_ignore_scripts': 'true',
-             'pnpm_config_optional': 'true', 'pnpm_config_lockfile_dir': '.'}
+             'pnpm_config_optional': 'true', 'pnpm_config_lockfile_dir': '.',
+             'pnpm_config_git_branch_lockfile': 'false',
+             'pnpm_config_merge_git_branch_lockfiles': 'false'}
 INSTALLED = ((0, '', ''), (0, '', ''))
 VERSION = (0, '12.23.0\n', '')
 CLEAN_LINE = 'clean — no known vulnerability of severity low or above'
@@ -264,8 +266,9 @@ def test_an_npm_workspace_setting_stops_the_job_before_the_audit(tmp_path):
     assert calls(run) == [f'npm: {WORKSPACE_GET[4:]}']
     assert run.stdout.splitlines() == [
         'npm error code ENOWORKSPACES', 'npm error ??error??x?0A',
-        'npm config get workspace exited 1: npm refuses it while its configuration names a'
-        ' workspace, which would audit only part of the lockfile' + NOT_AUDITED]
+        'npm config get workspace exited 1: npm refused or failed the workspace check, as it'
+        ' does when its configuration names a workspace, which would audit only part of the'
+        ' lockfile' + NOT_AUDITED]
 
 
 def test_the_reports_stay_out_of_the_workspace(tmp_path):
