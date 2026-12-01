@@ -84,9 +84,9 @@ PNPM_NO_LOCKFILE = json.dumps({'error': {
 
 
 def pnpm_advisory(name='lodash', title='Command Injection in lodash', vulnerable='<4.17.21',
-                  patched='>=4.17.21', ghsa=LODASH_GHSA):
+                  patched='>=4.17.21', ghsa=LODASH_GHSA, severity='high'):
     return {'findings': [{'version': '4.17.11', 'paths': [f'.>{name}']}], 'module_name': name,
-            'severity': 'high', 'title': title, 'vulnerable_versions': vulnerable,
+            'severity': severity, 'title': title, 'vulnerable_versions': vulnerable,
             'patched_versions': patched, 'github_advisory_id': ghsa}
 
 
@@ -217,9 +217,12 @@ def test_corepack_installs_the_pnpm_version_input_after_one_retry(tmp_path):
 
 
 def test_pnpm_version_output_is_filtered_and_its_failure_stops_the_job(tmp_path):
-    run = run_pnpm(tmp_path, version=(1, f'ERR_PNPM_BAD_PM_VERSION {HOSTILE}\n', ''))
-    assert (run.returncode, run.failed_step) == (1, 4)
-    assert run.stdout.splitlines() == ['ERR_PNPM_BAD_PM_VERSION x??error??y?0Az', 'w? v']
+    # pnpm 12.23.0 writes its refusal, quoting package.json, to stderr.
+    refusal = f'ERR_PNPM_BAD_PM_VERSION {HOSTILE}\n'
+    run = run_pnpm(tmp_path, version=(1, '::warning::out\n', refusal))
+    assert (run.returncode, run.failed_step, run.stderr) == (1, 4, '')
+    assert run.stdout.splitlines() == ['??warning??out', 'ERR_PNPM_BAD_PM_VERSION x??error??y?0Az',
+                                       'w? v']
     assert run.outcomes[AUDIT_STEP] == 'skipped'
 
 
@@ -377,13 +380,13 @@ def test_pnpm_advisories_list_each_one(tmp_path):
 # --- The output filter (item 6). ---
 
 def test_npm_prints_lockfile_and_manager_text_only_through_the_filter(tmp_path):
-    hostile = npm_entry(HOSTILE, 'high', HOSTILE + ' \U0001f600', '>=4.0.0:<4.17.21',
-                        'GHSA-aaaa-bbbb-cccc')
+    hostile = npm_entry(HOSTILE, 'high::%0A', HOSTILE + ' \U0001f600', '>=4.0.0:<4.17.21',
+                        'GHSA-a:b%0A')
     readable = npm_entry('lodash', 'high', 'ok', '>=4.0.0 <4.17.21 || 5.x', LODASH_GHSA)
     run = run_npm(tmp_path, (1, npm_report(hostile, readable), ''))
     assert run.stdout.splitlines()[1:] == [
-        f'  {HOSTILE_PRINTED} high: {HOSTILE_PRINTED} ? (vulnerable ??4.0.0??4.17.21)'
-        ' GHSA-aaaa-bbbb-cccc',
+        f'  {HOSTILE_PRINTED} high???0A: {HOSTILE_PRINTED} ? (vulnerable ??4.0.0??4.17.21)'
+        ' GHSA-a?b?0A',
         f'  lodash high: ok (vulnerable >=4.0.0 <4.17.21 || 5.x) {LODASH_GHSA}']
     (tmp_path / 'retried').mkdir()
     summary = json.dumps({'error': {'summary': HOSTILE.replace('\n', '')}})
@@ -399,11 +402,11 @@ def test_npm_prints_lockfile_and_manager_text_only_through_the_filter(tmp_path):
 
 
 def test_pnpm_prints_lockfile_text_only_through_the_filter(tmp_path):
-    hostile = pnpm_advisory(HOSTILE, HOSTILE, '<1.0.0:', '>=1.0.0\n', 'GHSA-x:y')
+    hostile = pnpm_advisory(HOSTILE, HOSTILE, '<1.0.0:', '>=1.0.0\n', 'GHSA-x:y', 'high::%0A')
     run = run_pnpm(tmp_path, (1, pnpm_report(hostile, pnpm_advisory()), ''))
     assert run.stdout.splitlines() == [
         '12.23.0', f'attempt 1 of 3, {PNPM} exited 1: advisories — 2 advisory findings',
-        f'  {HOSTILE_PRINTED} high: {HOSTILE_PRINTED} (vulnerable ?1.0.0?, patched ??1.0.0?)'
+        f'  {HOSTILE_PRINTED} high???0A: {HOSTILE_PRINTED} (vulnerable ?1.0.0?, patched ??1.0.0?)'
         ' GHSA-x?y',
         f'  {LODASH}, patched >=4.17.21) {LODASH_GHSA}']
     assert not [line for line in run.stdout.splitlines() if line.startswith('::')]
