@@ -118,9 +118,11 @@ def attempt_lines(run):
 # --- Validation and step selection (items 1 to 3). ---
 
 @pytest.mark.parametrize('value', ['', ' \n', 'node', 'python python', 'npm npm', 'npm pnpm',
-                                   'pnpm\npython\nnpm', 'Python', 'python,npm', 'python\tnpm'])
+                                   'pnpm\npython\nnpm', 'Python', 'python,npm', 'python\tnpm',
+                                   'n?m'])
 def test_a_refused_ecosystems_value_fails_before_any_setup(tmp_path, value):
-    run = _run_action(tmp_path, ('requirements.txt',), [CLEAN], ecosystems=value)
+    # A workspace file named npm would let an unquoted glob expand to it.
+    run = _run_action(tmp_path, ('requirements.txt', 'npm'), [CLEAN], ecosystems=value)
     assert (run.returncode, run.failed_step) == (1, 0)
     assert run.stderr == f"input ecosystems must be one of: python npm pnpm (got '{value}')\n"
     assert set(list(run.outcomes.values())[1:]) == {'skipped'}
@@ -262,6 +264,7 @@ NO_FIELD = 'unreadable — the report carried neither an error nor a vulnerabili
     ((1, '', 'npm error x\n'), 'unreadable — the audit produced no JSON report'),
     ((0, '{"auditReportVersion": 2}', ''), NO_FIELD),
     ((0, 'null', ''), NO_FIELD),
+    ((0, '{"vulnerabilities": []}', ''), NO_FIELD),
     ((1, npm_http(404), ''), f'unreachable — 404 Answer - POST {BULK_PRINTED} - x'),
     ((1, NPM_REFUSED, ''),
      f'unreachable — request to {BULK_PRINTED} failed? reason? connect ECONNREFUSED'
@@ -324,6 +327,8 @@ def test_npm_tries_three_times_with_two_30_second_sleeps(tmp_path):
     ((1, '', ' ERROR  Unknown option\n'), 'unreadable — the audit produced no JSON report'),
     ((0, '{"actions": []}', ''),
      'unreadable — the report carried neither an error nor an advisories field'),
+    ((0, '{"advisories": []}', ''),
+     'unreadable — the report carried neither an error nor an advisories field'),
     ((1, pnpm_http(404), ''), f'unreachable — {pnpm_http_printed(404)}'),
     ((1, pnpm_http(503, 403), ''),
      f'unreachable — {pnpm_http_printed(503)}. {pnpm_http_printed(403)}'),
@@ -372,12 +377,12 @@ def test_pnpm_advisories_list_each_one(tmp_path):
 # --- The output filter (item 6). ---
 
 def test_npm_prints_lockfile_and_manager_text_only_through_the_filter(tmp_path):
-    hostile = npm_entry(HOSTILE, 'high', HOSTILE + ' \U0001f600', '>=4.0.0 <4.17.21:',
+    hostile = npm_entry(HOSTILE, 'high', HOSTILE + ' \U0001f600', '>=4.0.0:<4.17.21',
                         'GHSA-aaaa-bbbb-cccc')
     readable = npm_entry('lodash', 'high', 'ok', '>=4.0.0 <4.17.21 || 5.x', LODASH_GHSA)
     run = run_npm(tmp_path, (1, npm_report(hostile, readable), ''))
     assert run.stdout.splitlines()[1:] == [
-        f'  {HOSTILE_PRINTED} high: {HOSTILE_PRINTED} ? (vulnerable ??4.0.0 ?4.17.21?)'
+        f'  {HOSTILE_PRINTED} high: {HOSTILE_PRINTED} ? (vulnerable ??4.0.0??4.17.21)'
         ' GHSA-aaaa-bbbb-cccc',
         f'  lodash high: ok (vulnerable >=4.0.0 <4.17.21 || 5.x) {LODASH_GHSA}']
     (tmp_path / 'retried').mkdir()
