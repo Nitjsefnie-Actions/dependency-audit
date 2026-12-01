@@ -110,8 +110,8 @@ The example column names the consumers that set a non-default value.
 | `sdist-wheels-for` | `''` | Patterns, as in `manifests`, naming the manifests whose audit takes the `sdist-wheels` packages only from those wheels. | `'backend/requirements.txt requirements-test.txt'` (claudit) |
 | `ignore-vulns` | `''` | Advisory ids to ignore, separated by spaces or newlines. Text from `#` to the end of a line is a comment. Each id becomes `--ignore-vuln <id>` on every invocation. | none in use |
 | `ecosystems` | `'python'` | The audits to run, separated by spaces or newlines, each at most once: `python` (pip-audit, as [The install](#the-install), [What is audited](#what-is-audited) and [Retries](#retries) describe), `npm` (the workspace's `package-lock.json`) and `pnpm` (the workspace's `pnpm-lock.yaml`), never both `npm` and `pnpm`. | `'python npm'` (docs-hub) |
-| `node-version` | `'24.22.3'` | The Node that `actions/setup-node` sets up when `npm` or `pnpm` is listed; npm runs as the release that Node bundles. | none in use |
-| `pnpm-version` | `'12.23.0'` | The pnpm release corepack installs when `pnpm` is listed. A `package.json` whose `packageManager` names another release needs this set to match, or pnpm refuses to run. | none in use |
+| `node-version` | `'24.22.3'` | The Node that `actions/setup-node` sets up when `npm` or `pnpm` is listed; npm runs as the release that Node bundles. `pnpm` needs a Node that ships corepack, 24 or earlier: Node 25.0.0 stopped distributing it. | none in use |
+| `pnpm-version` | `'12.23.0'` | The pnpm release corepack installs when `pnpm` is listed. A `package.json` whose `packageManager` names another release needs this set to match: under corepack pnpm never switches releases, so it refuses to run unless the workspace sets `pmOnFail` (or `devEngines.packageManager.onFail`) to `warn` or `ignore`, which lets the pinned release run anyway. | none in use |
 
 `only-binary`, `require-hashes`, `project` and `pyproject-extras` take only
 `'true'` or `'false'`, and `install-retry`, `retry-on` and `audit-retry` only
@@ -354,8 +354,11 @@ advisory, why it cannot be fixed yet, and what would clear it:
 ```
 
 For pnpm, list the GHSA id under `auditConfig.ignoreGhsas` in
-`pnpm-workspace.yaml`, which pnpm reads from the audited workspace. npm has
-no ignore route: its audit fails until the lockfile moves past the advisory.
+`pnpm-workspace.yaml`, which pnpm reads from the audited workspace. pnpm 12
+reads that key as a deprecated name for `audit.ignore`; when a file sets both,
+`audit.ignore` wins and pnpm warns, so a workspace that already has an
+`audit.ignore` list adds the id there. npm has no ignore route: its audit
+fails until the lockfile moves past the advisory.
 
 Never silence the whole gate.
 
