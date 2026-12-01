@@ -4,8 +4,8 @@ import json
 import pytest
 from _action_harness import CLEAN, _run_action
 
-NPM = ('npm audit --json --package-lock-only --include=dev --include=optional --include=peer'
-       ' --workspaces=null')
+NPM = ('npm audit --json --package-lock-only --offline=false --include=dev --include=optional'
+       ' --include=peer --workspaces=null')
 WORKSPACE_GET = 'npm config get workspace --workspaces=null'
 WORKSPACE_UNSET = (0, '\n', '')
 PNPM = 'pnpm audit --json'
@@ -23,6 +23,7 @@ PNPM_PINS = {'COREPACK_ENABLE_PROJECT_SPEC': '0', 'pnpm_config_registry': REGIST
              'pnpm_config_merge_git_branch_lockfiles': 'false'}
 INSTALLED = ((0, '', ''), (0, '', ''))
 VERSION = (0, '12.23.0\n', '')
+CONFIG = (0, 'null\n', '')
 CLEAN_LINE = 'clean — no known vulnerability of severity low or above'
 NOT_AUDITED = ' — the lockfile was NOT audited, so this run reports nothing about it'
 UNAVAILABLE = ' — the advisory endpoint was still unavailable after 3 attempts'
@@ -107,8 +108,8 @@ def run_npm(tmp_path, *attempts, workspace=WORKSPACE_UNSET, **inputs):
     return _run_action(tmp_path, js_plans={'npm': [workspace, *attempts]}, **inputs)
 
 
-def run_pnpm(tmp_path, *attempts, corepack=INSTALLED, version=VERSION, **inputs):
-    plans = {'corepack': list(corepack), 'pnpm': [version, *attempts]}
+def run_pnpm(tmp_path, *attempts, corepack=INSTALLED, version=VERSION, config=CONFIG, **inputs):
+    plans = {'corepack': list(corepack), 'pnpm': [version, config, *attempts]}
     return _run_action(tmp_path, js_plans=plans, ecosystems='pnpm', **inputs)
 
 
@@ -142,7 +143,8 @@ def test_a_refused_ecosystems_value_fails_before_any_setup(tmp_path, value):
 def test_each_listed_ecosystem_selects_exactly_its_steps(tmp_path, ecosystems, python, node,
                                                          pnpm):
     reply = (0, npm_report() if pnpm == 'skipped' else pnpm_report(), '')
-    plans = {'npm': [WORKSPACE_UNSET, reply], 'corepack': INSTALLED, 'pnpm': [VERSION, reply]}
+    plans = {'npm': [WORKSPACE_UNSET, reply], 'corepack': INSTALLED,
+             'pnpm': [VERSION, CONFIG, reply]}
     run = _run_action(tmp_path, ('requirements.txt',), [CLEAN], js_plans=plans,
                       ecosystems=ecosystems)
     assert run.returncode == 0, run.stdout + run.stderr
@@ -151,7 +153,7 @@ def test_each_listed_ecosystem_selects_exactly_its_steps(tmp_path, ecosystems, p
                             AUDIT_STEP: node}
     audits = ([f'pnpm: {PNPM[5:]}'] if pnpm == 'success'
               else [f'npm: {NPM[4:]}'] if node == 'success' else [])
-    assert [line for line in calls(run) if ' audit ' in f' {line} '] == audits
+    assert [line for line in calls(run) if ': audit ' in line] == audits
 
 
 def test_the_default_sets_up_no_node_and_calls_no_javascript_tool(tmp_path):
@@ -191,11 +193,19 @@ def test_the_npm_audit_runs_whatever_the_python_audit_did(tmp_path, python_fails
 
 
 def test_a_failed_python_audit_still_runs_the_pnpm_audit(tmp_path):
-    plans = {'corepack': INSTALLED, 'pnpm': [VERSION, (0, pnpm_report(), '')]}
+    plans = {'corepack': INSTALLED, 'pnpm': [VERSION, CONFIG, (0, pnpm_report(), '')]}
     run = _run_action(tmp_path, ('requirements.txt',), ['1|Found 1 vulnerability'],
                       js_plans=plans, ecosystems='python pnpm')
     assert (run.returncode, run.failed_step) == (1, 2)
     assert [run.outcomes[step] for step in JS_STEPS] == ['success'] * 3
+
+
+def test_a_failed_python_setup_skips_pip_audit_and_still_runs_the_npm_audit(tmp_path):
+    run = _run_action(tmp_path, ('requirements.txt',), failing_uses=('python',),
+                      js_plans={'npm': [WORKSPACE_UNSET, (0, npm_report(), '')]},
+                      ecosystems='python npm')
+    assert (run.returncode, run.failed_step) == (1, 1)
+    assert (run.outcomes[PIP_STEP], run.outcomes[AUDIT_STEP]) == ('skipped', 'success')
 
 
 @pytest.mark.parametrize('ecosystems', ['npm', 'pnpm'])
@@ -229,7 +239,7 @@ def test_corepack_installs_the_pnpm_version_input_after_one_retry(tmp_path):
     assert run.returncode == 0, run.stdout
     assert calls(run) == ['corepack: enable', 'corepack: install --global pnpm@11.0.1',
                           'corepack: install --global pnpm@11.0.1', 'pnpm: --version',
-                          'pnpm: audit --json']
+                          'pnpm: config get audit --json', 'pnpm: audit --json']
     assert run.sleeps == [10]
 
 
@@ -251,12 +261,43 @@ def test_every_javascript_call_carries_its_managers_pins(tmp_path, ecosystems):
     else:
         run = run_pnpm(tmp_path, (1, pnpm_http(503), ''), (0, pnpm_report(), ''))
         expected = ['corepack enable', 'corepack install --global pnpm@12.23.0',
-                    'pnpm --version', PNPM, PNPM]
+                    'pnpm --version', 'pnpm config get audit --json', PNPM, PNPM]
     assert run.returncode == 0, run.stdout
     assert [call for call, _ in run.js_env] == expected
     for call, pins in run.js_env:
         wanted = NPM_PINS if call.startswith('npm ') else PNPM_PINS
         assert pins.items() >= wanted.items(), call
+
+
+@pytest.mark.parametrize('ecosystems, files, copied', [
+    ('npm', ('package.json', 'package-lock.json'), ['package-lock.json', 'package.json']),
+    ('npm', ('npm-shrinkwrap.json',), ['npm-shrinkwrap.json']),
+    ('pnpm', ('package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml'), ['pnpm-lock.yaml'])])
+def test_the_audit_reads_a_copy_of_the_lockfile_and_no_workspace_config(tmp_path, ecosystems,
+                                                                         files, copied):
+    files = {name: f'{name} text\n' for name in files} | {'.npmrc': 'https-proxy=http://x:9\n'}
+    expected = {name: f'{name} text\n' for name in copied}
+    if ecosystems == 'npm':
+        run = run_npm(tmp_path, (0, npm_report(), ''), files=files)
+    else:
+        run = run_pnpm(tmp_path, (0, pnpm_report(), ''), config=(0, '{"ignore": ["x"]}\n', ''),
+                       files=files)
+        expected['pnpm-workspace.yaml'] = '{"audit": {"ignore": ["x"]}}\n'
+    assert run.returncode == 0, run.stdout
+    (scratch,) = run.runner_temp.glob('lockfile-audit.*')
+    assert {path.name: path.read_text(encoding='utf-8') for path in scratch.iterdir()} == expected
+    for call, pins in run.js_env:
+        reads_workspace = call.startswith(('corepack ', 'pnpm --version', 'pnpm config '))
+        assert pins['dir'] == ('workspace' if reads_workspace else scratch.name), call
+
+
+def test_a_failed_pnpm_config_read_stops_the_job_before_the_audit(tmp_path):
+    run = run_pnpm(tmp_path, config=(1, '', f'ERR_PNPM_X {HOSTILE}\n'))
+    assert (run.returncode, run.failed_step) == (1, 5)
+    assert run.stdout.splitlines() == [
+        '12.23.0', 'ERR_PNPM_X x??error??y?0Az', 'w? v',
+        "pnpm config get audit exited 1: pnpm could not read the workspace's audit settings"
+        + NOT_AUDITED]
 
 
 def test_an_npm_workspace_setting_stops_the_job_before_the_audit(tmp_path):
@@ -401,13 +442,21 @@ def test_pnpm_tries_three_times_then_fails(tmp_path):
 def test_pnpm_advisories_list_each_one(tmp_path):
     second = pnpm_advisory('minimist', 'Prototype Pollution', '<1.2.6', '>=1.2.6',
                            'GHSA-vh95-rmgr-6w4m')
-    run = run_pnpm(tmp_path, (0, pnpm_report(pnpm_advisory(), second), ''))
+    run = run_pnpm(tmp_path, (0, pnpm_report(pnpm_advisory(), second, None), ''))
     assert run.returncode == 1
     assert run.stdout.splitlines()[1:] == [
-        f'attempt 1 of 3, {PNPM} exited 0: advisories — 2 advisory findings',
+        f'attempt 1 of 3, {PNPM} exited 0: advisories — 3 advisory findings',
         f'  {LODASH}, patched >=4.17.21) {LODASH_GHSA}',
         '  minimist high: Prototype Pollution (vulnerable <1.2.6, patched >=1.2.6)'
         ' GHSA-vh95-rmgr-6w4m']
+
+
+@pytest.mark.parametrize('ecosystems, verdict', [
+    ('npm', '1 vulnerable package of severity low or above'), ('pnpm', '1 advisory finding')])
+def test_one_finding_is_counted_in_the_singular(tmp_path, ecosystems, verdict):
+    run = (run_npm(tmp_path, (1, npm_report(npm_entry('lodash', 'high')), ''))
+           if ecosystems == 'npm' else run_pnpm(tmp_path, (1, pnpm_report(pnpm_advisory()), '')))
+    assert attempt_lines(run)[0].endswith(f'exited 1: advisories — {verdict}')
 
 
 # --- The output filter (item 6). ---

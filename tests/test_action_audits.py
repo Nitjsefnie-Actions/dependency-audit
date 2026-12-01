@@ -77,6 +77,12 @@ pytest @ https://example.invalid/wheels/pytest-9.2.0{plus}osc1-py3-none-any.whl 
 '''
 
 
+def run_local(tmp_path, plan, manifest=TEST_MANIFEST.format(plus='+'), **inputs):
+    files = {'requirements-dev.txt': 'x\n', 'requirements-test.txt': manifest}
+    return _run_action(tmp_path, files, plan, manifests='requirements-dev.txt',
+                       local_version_manifest='requirements-test.txt', **inputs)
+
+
 def test_audit_options_reach_every_invocation(tmp_path):
     files = {'pyproject.toml': PYPROJECT, 'requirements-dev.txt': 'x\n',
              'requirements-test.txt': TEST_MANIFEST.format(plus='%2B')}
@@ -123,11 +129,8 @@ def test_a_pyproject_with_no_extras_fails(tmp_path, pyproject):
 
 @pytest.mark.parametrize('plus', ['%2B', '+'])
 def test_a_local_version_manifest_is_audited_with_its_public_release_on_osv(tmp_path, plus):
-    files = {'requirements-dev.txt': 'x\n',
-             'requirements-test.txt': TEST_MANIFEST.format(plus=plus)}
-    run = _run_action(tmp_path, files, [CLEAN, '0|osv: file clean', '0|osv: release clean'],
-                      manifests='requirements-dev.txt',
-                      local_version_manifest='requirements-test.txt')
+    run = run_local(tmp_path, [CLEAN, '0|osv: file clean', '0|osv: release clean'],
+                    TEST_MANIFEST.format(plus=plus))
     assert run.returncode == 0, run.stderr
     derived = _requirements(run.audits[2])[0]
     assert derived == f'{run.runner_temp}/dependency-audit-local-version.txt'
@@ -145,30 +148,20 @@ def test_a_local_version_manifest_is_audited_with_its_public_release_on_osv(tmp_
     'iniconfig==2.0.0 \\\n    --hash=sha256:aaaa\n',
     TEST_MANIFEST.format(plus='%2B') + TEST_MANIFEST.format(plus='+').replace('pytest', 'pluggy')])
 def test_a_local_version_manifest_without_exactly_one_wheel_pin_fails(tmp_path, manifest):
-    run = _run_action(tmp_path, {'requirements-dev.txt': 'x\n', 'requirements-test.txt': manifest},
-                      [CLEAN] * 3, manifests='requirements-dev.txt',
-                      local_version_manifest='requirements-test.txt')
+    run = run_local(tmp_path, [CLEAN] * 3, manifest)
     assert run.returncode == 1
     assert 'requirements-test.txt does not pin exactly one local-version wheel' in run.stderr
     assert run.audits == []
 
 
 def test_a_clean_local_version_run_that_skipped_a_requirement_fails(tmp_path):
-    files = {'requirements-dev.txt': 'x\n', 'requirements-test.txt': TEST_MANIFEST.format(plus='+')}
-    run = _run_action(tmp_path, files,
-                      [CLEAN, '0|Name Skip Reason\\npytest local version', CLEAN],
-                      manifests='requirements-dev.txt',
-                      local_version_manifest='requirements-test.txt')
+    run = run_local(tmp_path, [CLEAN, '0|Name Skip Reason\\npytest local version', CLEAN])
     assert run.returncode == 1
     assert 'pip-audit skipped a requirement it did not audit:\nName Skip Reason' in run.stderr
 
 
 def test_the_local_version_pair_is_one_attempt(tmp_path):
-    files = {'requirements-dev.txt': 'x\n', 'requirements-test.txt': TEST_MANIFEST.format(plus='+')}
-    run = _run_action(tmp_path, files,
-                      [CLEAN, CLEAN, '1|Connection reset by peer', CLEAN, CLEAN],
-                      manifests='requirements-dev.txt',
-                      local_version_manifest='requirements-test.txt')
+    run = run_local(tmp_path, [CLEAN, CLEAN, '1|Connection reset by peer', CLEAN, CLEAN])
     assert run.returncode == 0, run.stderr
     assert [argv[-1] for argv in run.audits[1:]] == [
         'requirements-test.txt', _requirements(run.audits[2])[0]] * 2
@@ -176,28 +169,20 @@ def test_the_local_version_pair_is_one_attempt(tmp_path):
 
 
 def test_the_local_version_release_is_audited_only_after_the_file_passes(tmp_path):
-    files = {'requirements-dev.txt': 'x\n', 'requirements-test.txt': TEST_MANIFEST.format(plus='+')}
-    run = _run_action(tmp_path, files, [CLEAN, '1|Found 1 known vulnerability'],
-                      manifests='requirements-dev.txt',
-                      local_version_manifest='requirements-test.txt')
+    run = run_local(tmp_path, [CLEAN, '1|Found 1 known vulnerability'])
     assert run.returncode == 1
     assert len(run.audits) == 2 and 'pip-audit reported findings:' in run.stderr
 
 
 def test_window_kills_the_local_version_pair_at_45_seconds_in_total(tmp_path):
-    files = {'requirements-dev.txt': 'x\n', 'requirements-test.txt': TEST_MANIFEST.format(plus='+')}
-    run = _run_action(tmp_path, files, [CLEAN, '0@30|file clean', '0@20|late', CLEAN, CLEAN],
-                      manifests='requirements-dev.txt', audit_retry='window',
-                      local_version_manifest='requirements-test.txt')
+    run = run_local(tmp_path, [CLEAN, '0@30|file clean', '0@20|late', CLEAN, CLEAN],
+                    audit_retry='window')
     assert run.returncode == 0, run.stderr
     assert run.timeouts == [45, 45, 15, 45, 45] and run.sleeps == [5]
 
 
 def test_window_skips_the_second_call_of_a_pair_with_no_time_left(tmp_path):
-    files = {'requirements-dev.txt': 'x\n', 'requirements-test.txt': TEST_MANIFEST.format(plus='+')}
-    run = _run_action(tmp_path, files, [CLEAN, '0@45|file clean', CLEAN, CLEAN],
-                      manifests='requirements-dev.txt', audit_retry='window',
-                      local_version_manifest='requirements-test.txt')
+    run = run_local(tmp_path, [CLEAN, '0@45|file clean', CLEAN, CLEAN], audit_retry='window')
     assert run.returncode == 0, run.stderr
     assert run.timeouts == [45, 45, 45, 45] and run.sleeps == [5]
     assert len(run.audits) == 4
