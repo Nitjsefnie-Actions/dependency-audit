@@ -179,6 +179,80 @@ runs:
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: ${{ inputs.python-version }}
+    # The only step holding the job token, and it installs and builds nothing:
+    # every later step runs package code the pull request may choose.
+    - name: Compare the manifests' package sources with the base branch
+      id: sources
+      if: steps.validate.outputs.python == 'true'
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        DEPENDENCY_AUDIT_ACTION_PATH: ${{ github.action_path }}
+        DEPENDENCY_AUDIT_TOKEN: ${{ github.token }}
+        DEPENDENCY_AUDIT_MANIFESTS: ${{ inputs.manifests }}
+        DEPENDENCY_AUDIT_PIP_AUDIT_REQUIREMENTS: ${{ inputs.pip-audit-requirements }}
+        DEPENDENCY_AUDIT_LOCAL_VERSION_MANIFEST: ${{ inputs.local-version-manifest }}
+        DEPENDENCY_AUDIT_SDIST_WHEELS: ${{ inputs.sdist-wheels }}
+        DEPENDENCY_AUDIT_PROJECT: ${{ inputs.project }}
+        DEPENDENCY_AUDIT_PYPROJECT_EXTRAS: ${{ inputs.pyproject-extras }}
+      # manifest_sources.py exits 75 for an attempt worth retrying.
+      run: |
+        sources=(python -I "$DEPENDENCY_AUDIT_ACTION_PATH/manifest_sources.py")
+        plan=$RUNNER_TEMP/dependency-audit-sources
+        rm -rf "$plan"
+        mkdir "$plan"
+        # The files the install step reads, its manifests expanded as pip_audit.sh expands them.
+        files=("$DEPENDENCY_AUDIT_PIP_AUDIT_REQUIREMENTS")
+        for file in "$DEPENDENCY_AUDIT_LOCAL_VERSION_MANIFEST" "$DEPENDENCY_AUDIT_SDIST_WHEELS"; do
+          if [ -n "$file" ]; then
+            files+=("$file")
+          fi
+        done
+        shopt -s nullglob
+        set -f
+        for pattern in $DEPENDENCY_AUDIT_MANIFESTS; do
+          set +f
+          for match in $pattern; do
+            files+=("$match")
+          done
+          set -f
+        done
+        set +f
+        attempt=1
+        while :; do
+          status=0
+          "${sources[@]}" plan "$attempt" "${files[@]}" || status=$?
+          if [ "$status" -ne 75 ]; then
+            break
+          fi
+          sleep $(( attempt * 15 ))
+          attempt=$(( attempt + 1 ))
+        done
+        if [ "$status" -ne 0 ]; then
+          exit "$status"
+        fi
+        for check in "$plan"/check-*.txt; do
+          arguments=()
+          while IFS= read -r argument; do
+            arguments+=("$argument")
+          done < "$check"
+          attempt=1
+          while :; do
+            status=0
+            python -m pip index versions -vv "${arguments[@]}" > "${check%.txt}.out" 2>&1 || status=$?
+            verdict=0
+            "${sources[@]}" check "$check" "$status" "$attempt" || verdict=$?
+            if [ "$verdict" -ne 75 ]; then
+              break
+            fi
+            sleep $(( attempt * 15 ))
+            attempt=$(( attempt + 1 ))
+          done
+          if [ "$verdict" -ne 0 ]; then
+            exit 1
+          fi
+        done
+        "${sources[@]}" finish
     - name: Install pip-audit and audit the manifests
       if: steps.validate.outputs.python == 'true'
       shell: bash

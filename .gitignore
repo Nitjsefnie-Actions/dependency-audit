@@ -5,6 +5,7 @@
 !action.yml
 !pip_audit.sh
 !lockfile_audit.mjs
+!manifest_sources.py
 !tests/
 tests/*
 !tests/_action_harness.py
@@ -12,6 +13,7 @@ tests/*
 !tests/test_action_install.py
 !tests/test_action_retry.py
 !tests/test_action_javascript.py
+!tests/test_manifest_sources.py
 !tests/conftest.py
 !CODE_OF_CONDUCT.md
 !requirements-test.txt

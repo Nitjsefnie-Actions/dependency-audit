@@ -9,11 +9,13 @@ fake clock, because a Git Bash PATH stub for sleep never intercepts and the
 real sleep would run the backoff. Everything between them is the script text
 parsed out of action.yml, or the tracked script it names, never retyped.
 """
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -70,11 +72,18 @@ case ${0##*/} in
     exit "$(cat "$JS_PLANS/$tool-$call.status")"
     ;;
   python)
-    if [ "$#" -eq 2 ] && [ "$1" = -I ] && [ "$2" = - ]; then
-      exec "$REAL_PYTHON" -I -
+    if [ "$1" = -I ]; then
+      exec "$REAL_PYTHON" "$@"
     fi
     case "$1 $2 $3" in
-      '-m pip install' | '-m pip wheel') ;;
+      '-m pip install' | '-m pip wheel' | '-m pip index') ;;
+      "-m venv $3")
+        mkdir -p "$3/bin"
+        cp "$0" "$3/bin/python"
+        cp "$0" "$3/bin/pip-audit"
+        printf '%s\n' "python: $*" >> "$SEQUENCE_LOG"
+        exit 0
+        ;;
       *)
         echo "python stub: unmodelled call: $*" >&2
         exit 97
@@ -102,6 +111,12 @@ case ${0##*/} in
     exit 97
     ;;
 esac
+# Only the pip index call may carry the job token, and a venv's tools log as such.
+if [ -n "${DEPENDENCY_AUDIT_TOKEN+set}" ] && [ "$1 $2 $3" != '-m pip index' ]; then
+  echo "stub: the job token reached ${0##*/} $*" >&2
+  exit 95
+fi
+[[ $0 != */dependency-audit-venv/* ]] || set -- "(venv)" "$@"
 log=${tool}_LOG
 count=${tool}_COUNT
 plan=${tool}_PLAN
@@ -236,6 +251,8 @@ def _expression(value, inputs, steps):
         return value
     if value == '${{ github.action_path }}':
         return str(ROOT)
+    if value == '${{ github.token }}':
+        return 'job-token'
     match = re.fullmatch(r'\$\{\{ steps\.([a-z]+)\.outputs\.([a-z]+) \}\}', value)
     if match:
         return steps[match.group(1)]['outputs'].get(match.group(2), '')
@@ -282,14 +299,16 @@ def _write(path, text):
 
 
 def _run_action(tmp_path, files=(), audit_plan=(), pip_plan=(INSTALLED,), js_plans=None,
-                failing_uses=(), **inputs):
+                failing_uses=(), event=None, base_files=None, api=None, **inputs):
     """Run the steps of action.yml in order, recording each one's outcome.
 
     A run: step whose if: holds runs, a uses: step whose if: holds counts as
     a success, and any other step is skipped. ``files`` maps workspace paths
     to their text, or names stand-in files. ``js_plans`` maps npm, pnpm and
     corepack to their calls' (status, stdout, stderr). ``failing_uses`` names
-    the ids of uses: steps that fail when they run.
+    the ids of uses: steps that fail when they run. ``event`` is the payload
+    (a push by default), and ``base_files`` the tree of o/r at main, served
+    from a file:// API root holding nothing else unless ``api`` replaces it.
     ``inputs`` are action inputs by their Python names; the rest keep their
     action.yml defaults.
     """
@@ -317,6 +336,14 @@ def _run_action(tmp_path, files=(), audit_plan=(), pip_plan=(INSTALLED,), js_pla
     _write(tmp_path / 'clock', '1000000\n')
     runner_temp = tmp_path / 'runner-temp'
     runner_temp.mkdir()
+    _write(tmp_path / 'event.json', json.dumps(event or {'ref': 'refs/heads/main'}))
+    if base_files is not None:
+        (tmp_path / 'base').mkdir()
+        for name, text in base_files.items():
+            _write(tmp_path / 'base' / name, text)
+        (tmp_path / 'api/repos/o/r/tarball').mkdir(parents=True)
+        with tarfile.open(tmp_path / 'api/repos/o/r/tarball/main', 'w:gz') as archive:
+            archive.add(tmp_path / 'base', arcname='o-r-0123abc')  # GitHub's one top directory
     logs = {name: tmp_path / f'{name}.log'
             for name in ('audit', 'audit-env', 'js-env', 'pip', 'sequence', 'sleep', 'timeout')}
 
@@ -331,6 +358,8 @@ def _run_action(tmp_path, files=(), audit_plan=(), pip_plan=(INSTALLED,), js_pla
         PATH=os.pathsep.join((str(stubs), environment['PATH'])),
         BASH_ENV=str(tmp_path / 'bash-env.bash'),
         GITHUB_WORKSPACE=str(workspace),
+        GITHUB_EVENT_PATH=str(tmp_path / 'event.json'),
+        GITHUB_API_URL=(tmp_path / 'api').as_uri() if api is None else api,
         RUNNER_TEMP=str(runner_temp),
         REAL_PYTHON=Path(sys.executable).as_posix(),
         FAKE_CLOCK=str(tmp_path / 'clock'),
