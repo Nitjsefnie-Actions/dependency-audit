@@ -280,7 +280,10 @@ route the advisory request through a proxy, trust a certificate, skip the
 request or narrow what is audited. TLS trust and every network setting for the
 audit, a proxy included, come from the runner's own configuration: the
 environment (`HTTPS_PROXY`, `npm_config_*`, `pnpm_config_*`), the user and
-global npmrc, and pnpm's global `config.yaml`.
+global npmrc, and pnpm's global `config.yaml`. A self-hosted runner that
+reached the registry through a `cafile`, `ca` or proxy setting in a committed
+`.npmrc` now fails the audit as `unreachable` until that setting moves into the
+runner's own configuration.
 
 - npm: nothing is installed. `package.json`, `package-lock.json` and
   `npm-shrinkwrap.json` are copied, each when present, and the npm that
@@ -326,7 +329,7 @@ outranks the runner's config files:
 `--offline=false` sits on npm's command line rather than in `env:` because an
 `offline=true` in the runner's npmrc or environment would otherwise make npm
 skip the advisory request and report clean, and an uppercase
-`NPM_CONFIG_OFFLINE` in the environment wins over a lowercase pin.
+`NPM_CONFIG_OFFLINE` later in the environment overrides a lowercase pin.
 
 The lockfile must therefore sit at the workspace root, the directory the job
 checked out: only the files named above are copied from there, so a lockfile
