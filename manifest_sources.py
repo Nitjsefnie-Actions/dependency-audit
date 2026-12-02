@@ -49,8 +49,8 @@ SPECS = rf'{SPECS}(?:,{SPECS})*'
 PLAIN_RE = re.compile(rf'\s*{NAME}\s*(?:\[\s*(?:{NAME}\s*(?:,\s*{NAME}\s*)*)?\])?\s*'
                       rf'(?:{SPECS}|\(\s*{SPECS}\s*\))?\s*')
 # PEP 427: name-version(-build)?-python-abi-platform.whl
-WHEEL = re.compile(r'([A-Za-z0-9._]+)-([A-Za-z0-9.!+_]+)(?:-\d[^-]*)?-[^-]+-[^-]+-[^-]+\.whl',
-                   re.I)
+WHEEL = re.compile(r'([A-Za-z0-9][A-Za-z0-9._]*)-([A-Za-z0-9.!+_]+)(?:-\d[^-]*)?-[^-]+-[^-]+-[^-]+'
+                   r'\.whl', re.I)
 COMMENT = re.compile(r'(^|\s+)#.*$')
 CODING = re.compile(rb'coding[:=]\s*([-\w.]+)')
 BOMS = ((b'\xef\xbb\xbf', 'utf-8'), (b'\x00\x00\xfe\xff', 'utf-32-be'),
@@ -175,15 +175,19 @@ def classify(line):
 
 
 def walk(read, start):
-    """[Entry] over start and its local includes, each read once, as pip resolves them."""
+    """[Entry] over start and its local includes, as pip resolves them.
+
+    Each file is read once per kind of reach: one reached by -c and by -r is
+    walked both ways, since pip installs from the -r reach.
+    """
     entries, visited = [], set()
 
     def visit(path, constraint):
         path = posixpath.normpath(path.replace(os.sep, '/'))
-        data = None if path in visited else read(path)
+        data = None if (path, constraint) in visited else read(path)
         if data is None:
             return
-        visited.add(path)
+        visited.add((path, constraint))
         for line in logical_lines(decode(data)):
             kind, requirement, targets = classify(line)
             entries.append(Entry(path, line, kind, requirement, constraint))
@@ -222,11 +226,13 @@ def convert(requirement):
     if plain(requirement):
         return requirement
     location, marker = (re.split(r'\s*;\s*', requirement, maxsplit=1) + [''])[:2]
+    named = re.match(rf'\s*{NAME}\s*(\[\s*{NAME}\s*(?:,\s*{NAME}\s*)*\])?\s*@', location)
+    extras = re.sub(r'\s', '', named.group(1) or '') if named else ''
     filename = urllib.parse.unquote(re.split(r'[/\\]', location.strip().split('#')[0])[-1])
     wheel = WHEEL.fullmatch(filename.split('?')[0])
     if wheel is None:
         return None
-    pin = f"{wheel.group(1)}=={wheel.group(2).split('+')[0]}"
+    pin = f"{wheel.group(1)}{extras}=={wheel.group(2).split('+')[0]}"
     return f'{pin} ; {marker.strip()}' if marker.strip() else pin
 
 
@@ -258,13 +264,29 @@ def base_reader(repository, ref, archive_path):
             shutil.copyfileobj(response, handle)
         archive = tarfile.open(archive_path)  # pylint: disable=consider-using-with
         members = {posixpath.normpath(member.name.partition('/')[2]): member
-                   for member in archive.getmembers() if member.isfile()}
+                   for member in archive.getmembers() if member.isfile() or member.issym()}
     except urllib.error.HTTPError as error:
         retryable = error.code == 429 or 500 <= error.code <= 599
         raise FetchError(f'the tarball endpoint answered {error.code}', retryable) from error
     except (OSError, EOFError, tarfile.TarError, http.client.HTTPException, zlib.error) as error:
         raise FetchError(f'no HTTP status, {type(error).__name__}', True) from error
-    return lambda path: archive.extractfile(members[path]).read() if path in members else None
+
+    def read(path):
+        """Bytes through in-tree symlinks, as git checks them out; out of the tree, None."""
+        parts, resolved, hops = path.split('/'), '', 0
+        while parts:
+            resolved = posixpath.join(resolved, parts.pop(0))
+            member = members.get(resolved)
+            if member is not None and member.issym():
+                target = posixpath.normpath(posixpath.join(posixpath.dirname(resolved),
+                                                           member.linkname))
+                hops += 1
+                if hops > 40 or target.startswith('/'):  # a '..' target matches no member
+                    return None
+                parts, resolved = [part for part in target.split('/') if part != '.'] + parts, ''
+        member = members.get(resolved)
+        return archive.extractfile(member).read() if member and member.isfile() else None
+    return read
 
 
 def base_options(entries):
@@ -315,15 +337,21 @@ def plan(attempt, files):
             if entry.path not in base_lines:
                 base_lines[entry.path] = set(logical_lines(decode(read(entry.path) or b'')))
     pip_audit = posixpath.normpath(environ('DEPENDENCY_AUDIT_PIP_AUDIT_REQUIREMENTS', ''))
+    # The indexes audit-options hands pip-audit, so the name check asks what the audit asks.
+    words, asked = environ('DEPENDENCY_AUDIT_AUDIT_OPTIONS', '').split(), []
+    for index, word in enumerate(words):
+        name, equals, value = word.partition('=')
+        if name in ('--index-url', '--extra-index-url'):
+            asked += [name, *([value] if equals else words[index + 1:index + 2])]
     audits, unconvertible, checks = [], [], {}
     for label, entries in heads.items():
         new = [entry for entry in entries
                if entry.kind in KEYS and entry.line not in base_lines[entry.path]]
         if not new:
             continue
-        # Only a new option, include or unparsed line puts the rest behind it, and
-        # a constraint file's requirement only when it is new itself.
-        everything = any(entry.kind != PATH for entry in new)
+        # Only a new option, include or unparsed line puts the rest behind it (any new line,
+        # in pip-audit's own manifest), and a constraint's requirement only when new itself.
+        everything = label == pip_audit or any(entry.kind != PATH for entry in new)
         behind = dict.fromkeys(entry for entry in entries if entry.requirement is not None and (
             entry in new or everything and not entry.constraint))
         sources = base_options(walk(read, label)) if label != 'pyproject.toml' else []
@@ -335,7 +363,7 @@ def plan(attempt, files):
                                      " against the base branch's sources: only building it"
                                      ' would give its name and version')
                 continue
-            argv = ('--pre', '--ignore-requires-python', '--disable-pip-version-check',
+            argv = ('--pre', '--ignore-requires-python', '--disable-pip-version-check', *asked,
                     *(word for pair in sources for word in pair if word is not None),
                     re.match(NAME, converted).group(0))
             requirements.append((converted, checks.setdefault(argv, f'check-{len(checks):03}.txt')))
@@ -355,16 +383,21 @@ def plan(attempt, files):
 
 
 def check(path, status, attempt):
-    """Mark an absent name; retry anything but a present one or every unread page a 404."""
+    """Mark an absent name, on pip's word that every location it searched answered 404.
+
+    Any other failure (unreachable, skipped, ignored, refused, unrecognised) is retried.
+    """
     with open(path, encoding='utf-8') as handle:
         name = handle.read().splitlines()[-1]
     with open(path[:-4] + '.out', encoding='utf-8', errors='replace') as handle:
         output = handle.read()
-    unread = re.findall(r'Could not fetch URL .*', output)
+    listed = re.search(r'^\d+ location\(s\) to search for versions of .*:\n((?:\* .*\n?)*)',
+                       output, re.M)
+    locations = set(re.findall(r'^\* (\S+)', listed.group(1), re.M)) if listed else set()
+    answered = set(re.findall(r'Could not fetch URL (\S+): 404 Client Error: ', output))
     if status == '0':
         return 0
-    if 'No matching distribution found for' in output and all(
-            ': 404 Client Error: ' in line for line in unread):
+    if 'No matching distribution found for' in output and locations and locations <= answered:
         open(path[:-4] + '.absent', 'w', encoding='utf-8').close()
         return 0
     if int(attempt) < 3:

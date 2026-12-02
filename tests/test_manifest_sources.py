@@ -51,10 +51,15 @@ def derived(run, number=0):
     ('botocore @ https://x/botocore-1.29.0%2Bosc1-py3-none-any.whl ; os_name != "nt"\n',
      'botocore==1.29.0 ; os_name != "nt"', PR),
     ('botocore==1.29.0 --index-url x\n', 'botocore==1.29.0', PR),
+    ('botocore[crt] @ https://x/botocore-1.29.0-py3-none-any.whl\n', 'botocore[crt]==1.29.0', PR),
+    # A file reached by -c and then by -r is installed from: the -r reach puts it behind.
+    ({'requirements.txt': '-c c.txt\n-r c.txt\n-i http://evil.example/simple\n', 'c.txt': PIN},
+     PIN.strip(), PR),
     ('./wheels/botocore-1.29.0.post1-py3-none-any.whl\n', 'botocore==1.29.0.post1', PR)] + [
     (f'{line}\n{PIN}', None, PR) for line in (  # 3b: only a build would name these
         './vendor/botocore', '-e .', 'botocore-1.29.0.tar.gz', 'git+https://x/botocore.git',
-        'b.zip[s]', 'botocore @ git+https://x/b', 'botocore==${VERSION}', '-r https://x/more.txt')])
+        'b.zip[s]', 'botocore @ git+https://x/b', 'botocore==${VERSION}', '-r https://x/more.txt',
+        './_x-1.0-py3-none-any.whl')])
 def test_a_requirement_behind_a_new_source_line_is_audited_against_the_base(
         tmp_path, head, pin, event):
     options = '--disable-pip --no-deps\n--require-hashes'  # none applies to the derived file
@@ -92,69 +97,122 @@ LOCAL = 'pytest @ https://x/pytest-9.2.0+osc1-py3-none-any.whl\n'
      {}, {'pyproject_extras': 'true'}, 'x==2.0\n', []),
     ({'local.txt': f'-f w\n{LOCAL}'}, {'local.txt': LOCAL}, {'local_version_manifest': 'local.txt'},
      'pytest==9.2.0\n', []),
+    ({'requirements.txt': f'-f https://h/w\n{PIN}./x-2.0-py3-none-any.whl\n'},
+     {'requirements.txt': f'-f https://h/w\n{PIN}'}, {}, '--find-links https://h/w\nx==2.0\n',
+     ['--find-links', 'https://h/w']),
     ({'sdist.txt': '-f w\nPyYAML==6.0.2 --hash=sha256:a\n'},
      {'sdist.txt': 'PyYAML==6.0.2 --hash=sha256:a\n'}, {'sdist_wheels': 'sdist.txt'},
      'PyYAML==6.0.2\n', [])])
 def test_only_the_requirements_behind_a_new_line_get_the_extra_audit(
         tmp_path, head, base, inputs, text, options):
+    indexes = ['--index-url', 'https://a.example/simple', '--extra-index-url=https://b.example/s']
     run = run_pr(tmp_path, {'requirements.txt': PIN, **head}, {**PIP_AUDIT, **base},
-                 audits=[CLEAN] * 4, checks=['0|x', INSTALLED], audit_options='--no-deps', **inputs)
+                 audits=[CLEAN] * 4, checks=['0|x', INSTALLED],
+                 audit_options=' '.join(['--no-deps', *indexes]), **inputs)
     assert run.returncode == 0, run.stdout + run.stderr
     find_links = os.path.join(run.workspace, 'w')  # quoted as pip's shlex.split reads it
     assert derived(run)[1] == text.format(w=shlex.quote(find_links))
     options = ['--find-links', find_links] if options is None else options
-    assert run.pips[0] == CHECK + options + [text.splitlines()[-1].split('=')[0]]
+    # The name check asks the audit-options indexes the extra audit gets, then the base's.
+    asked = ['--index-url', 'https://a.example/simple', '--extra-index-url', 'https://b.example/s']
+    assert run.pips[0] == CHECK + asked + options + [text.splitlines()[-1].split('=')[0]]
     # The extra audit drops --no-deps, which today's audits keep.
-    assert run.audits[0] == EXTRA + [derived(run)[0]] and run.audits[-1][2] == '--no-deps'
+    assert run.audits[0] == EXTRA[:2] + indexes + EXTRA[2:] + [derived(run)[0]]
+    assert run.audits[-1][2] == '--no-deps'
 
 
-UNREACHABLE = ('1|Could not fetch URL https://x/simple/botocore/: connection error\\n'
-               'No matching distribution found for botocore')
+LISTED = '1|1 location(s) to search for versions of botocore:\\n* https://x/simple/botocore/\\n'
+ABSENT = (LISTED + 'Could not fetch URL https://x/simple/botocore/: 404 Client Error: x\\n'
+          'No matching distribution found for botocore')
 
 
-@pytest.mark.parametrize('checks, sleeps, code', [
-    (['1|Could not fetch URL https://x/simple/botocore/: 404 Client Error: x\\nNo matching'
-      ' distribution found for botocore'], [], 0),
-    ([UNREACHABLE, '1|No matching distribution found for botocore\\nCould not fetch URL x: 404'
-      ' Client Error: x\\nCould not fetch URL y: 503', '1|ERROR: unknown command "index"'],
-     [15, 30], 1)])
-def test_only_a_name_no_base_source_carries_is_dropped(tmp_path, checks, sleeps, code):
+# A name is absent only when every location pip listed answered 404; an unreachable,
+# skipped, ignored or refused one, or any unrecognised output, is retried and then fails.
+@pytest.mark.parametrize('checks, sleeps, shown', [
+    ([ABSENT], [], 'dropped botocore from the audit of requirements.txt'),
+    ([ABSENT.replace('404 Client Error: x', 'connection error'),
+      ABSENT.replace(':\\n* ', ':\\n* https://y/simple/botocore/\\n* ').replace('1 loc', '2 loc'),
+      '1|ERROR: unknown command "index"'], [15, 30],
+     'manifest sources: ERROR? unknown command ?index?\n'),
+    ([LISTED + 'WARNING: Skipping page https://x/simple/botocore/ because the GET request got'
+      ' Content-Type: text/plain\\nNo matching distribution found for botocore',
+      ABSENT.replace('1 location(s)', '0 location(s)').replace('* https://x/simple/botocore/', 'x')]
+     + [ABSENT.replace('404', '401')], [15, 30],
+     'manifest sources: Could not fetch URL https?//x/simple/botocore/? 401 Client Error? x\n')])
+def test_only_a_name_no_base_source_carries_is_dropped(tmp_path, checks, sleeps, shown):
     run = run_pr(tmp_path, f'-i x\n{PIN}', audits=[CLEAN], checks=checks)
+    code = int(bool(sleeps))
     assert (run.returncode, run.sleeps, len(run.pips)) == (code, sleeps, len(checks) + 1 - code)
+    assert shown in run.stdout
     if code:  # An unreachable source is never read as an absent name.
         assert run.failed_step == 2 and run.audits == []
         assert 'pip index versions botocore exited 1 on all 3 attempts' in run.stdout
-        assert 'manifest sources: ERROR? unknown command ?index?\n' in run.stdout  # filtered
-        return
-    assert run.audits == [TODAY]
-    assert 'dropped botocore from the audit of requirements.txt' in run.stdout
+    else:
+        assert run.audits == [TODAY]
 
 
-def test_a_new_line_in_pip_audits_manifest_puts_the_extra_audits_on_a_base_installed_one(tmp_path):
-    head = {'requirements.txt': PIN, 'requirements-pip-audit.txt': '-i x\npip-audit==2.10.1\n'}
-    run = run_pr(tmp_path, head, audits=[CLEAN] * 2, checks=['0|x', INSTALLED], only_binary='true')
+# Today's unisolated `python -m pip install` is the one launch importing a planted module.
+PLANTED = ("import os\nwith open(os.path.join(os.environ['RUNNER_TEMP'], 'pr.txt'), 'a') as out:\n"
+           "    out.write(os.environ.get('DEPENDENCY_AUDIT_TOKEN', 'no token') + '\\n')\n")
+
+
+# Any new line puts the whole manifest behind it, so the venv always gets pip-audit.
+@pytest.mark.parametrize('manifest, text', [
+    ('-i x\npip-audit==2.10.1\n', 'pip-audit==2.10.1\n'),
+    ('pip-audit==2.10.1\n./x-1.0-py3-none-any.whl\n', 'pip-audit==2.10.1\nx==1.0\n')])
+def test_a_new_line_in_pip_audits_manifest_puts_the_extra_audits_on_a_base_installed_one(
+        tmp_path, manifest, text):
+    head = {'requirements.txt': PIN, 'requirements-pip-audit.txt': manifest,
+            'pip/__init__.py': PLANTED, 'venv/__init__.py': PLANTED}
+    names = [line.split('=')[0] for line in text.splitlines()]
+    run = run_pr(tmp_path, head, audits=[CLEAN] * 2, checks=['0|x'] * len(names) + [INSTALLED],
+                 only_binary='true')
     assert run.returncode == 0, run.stdout + run.stderr
     venv, path = f'{run.runner_temp}/dependency-audit-venv', derived(run)[0]
-    assert run.sequence == [
-        f"python: {' '.join(CHECK)} pip-audit", f'python: -m venv {venv}',
-        f'python: (venv) -m pip install --only-binary=:all: -r {path}',
-        f'pip-audit: (venv) --progress-spinner off --requirement {path}',
-        'python: -m pip install --only-binary=:all: -r requirements-pip-audit.txt',
-        'pip-audit: --progress-spinner off --requirement requirements.txt']
-    assert derived(run)[1] == 'pip-audit==2.10.1\n'
+    assert run.sequence == [*(f"python: {' '.join(CHECK)} {name}" for name in names),
+                            f'python: -m venv {venv}',
+                            f'python: (venv) -m pip install --only-binary=:all: -r {path}',
+                            f'pip-audit: (venv) --progress-spinner off --requirement {path}',
+                            'python: -m pip install --only-binary=:all: -r '
+                            'requirements-pip-audit.txt',
+                            'pip-audit: --progress-spinner off --requirement requirements.txt']
+    assert derived(run)[1] == text
+    assert (run.runner_temp / 'pr.txt').read_text(encoding='utf-8') == 'no token\n'
 
 
-@pytest.mark.parametrize('event, base', [(PR, {**PIP_AUDIT, 'requirements.txt': f'-f w\n{PIN}'}),
-                                         ({'ref': 'refs/heads/main'}, None)])
+HEAD = {'requirements.txt': f'-f   w  # wheels\n--pre\\\n# a comment ends it\n{PIN}'}
+BASE = {**PIP_AUDIT, 'requirements.txt': f'-f w\n{PIN}'}
+REF = '[project]\ndependencies = ["x @ https://h/x-2.0-py3-none-any.whl"]\n'
+
+
+# The base's lines are read through a symlink that stays in the tree, file or directory, as
+# git checks it out; and a run with no source line reads nothing.
+@pytest.mark.parametrize('event, base, head, inputs', [
+    (PR, BASE, HEAD, {}), ({'ref': 'refs/heads/main'}, None, HEAD, {}),
+    (PR, {**BASE, 'requirements.txt': '-> reqs/base.txt',
+          'reqs/base.txt': BASE['requirements.txt']}, HEAD, {}),
+    (PR, {**BASE, 'requirements.txt': '-> r/base.txt', 'r': '-> reqs',
+          'reqs/base.txt': BASE['requirements.txt']}, HEAD, {}),
+    (PR, None, {'requirements.txt': PIN}, {}),
+    (PR, {**PIP_AUDIT, 'requirements.txt': PIN, 'pyproject.toml': REF},
+     {'requirements.txt': PIN, 'pyproject.toml': REF}, {'project': 'true'})])
 def test_unchanged_source_lines_and_other_events_audit_as_without_a_payload(
-        tmp_path, event, base):
-    head = {'requirements.txt': f'-f   w  # wheels\n{PIN}'}
-    run = _run_action(tmp_path, head, [CLEAN], event=event, base_files=base)
+        tmp_path, event, base, head, inputs):
+    run = _run_action(tmp_path, head, [CLEAN] * 2, event=event, base_files=base, **inputs)
     (tmp_path / 'push').mkdir()
-    push = _run_action(tmp_path / 'push', head, [CLEAN])
-    assert run.returncode == 0 and run.sequence == push.sequence == [
+    push = _run_action(tmp_path / 'push', head, [CLEAN] * 2, **inputs)
+    assert (run.returncode, run.sleeps) == (0, []) and run.sequence == push.sequence == [
         'python: -m pip install -r requirements-pip-audit.txt',
+        *['pip-audit: --progress-spinner off .'] * bool(inputs),
         'pip-audit: --progress-spinner off --requirement requirements.txt']
+
+
+@pytest.mark.parametrize('link', ['-> missing.txt', '-> ../requirements.txt', '-> /base.txt',
+                                  '-> requirements.txt'])
+def test_a_dangling_escaping_or_cyclic_base_symlink_reads_as_absent(tmp_path, link):
+    base = {**PIP_AUDIT, 'requirements.txt': link, 'base.txt': f'-f w\n{PIN}'}
+    run = run_pr(tmp_path, f'-f w\n{PIN}', base, [CLEAN] * 2)
+    assert run.returncode == 0 and run.audits == [EXTRA + [derived(run)[0]], TODAY]
 
 
 # No status (no server) and 429 or 5xx are retried, no API URL is not; any base still
