@@ -62,7 +62,7 @@ jobs:
 ```
 
 The action takes no secret, and its one use of the job's `github.token` is to
-read the base branch on a pull request; see
+read the base branch on a pull request or merge group; see
 [Package sources a pull request adds](#package-sources-a-pull-request-adds).
 It does not check the repository out: the checkout step runs first, with
 `persist-credentials: false` because nothing in the job pushes. Its steps run
@@ -213,15 +213,18 @@ A requirements file can name where pip finds a package as well as which one. A
 pull request that adds `--index-url`, `--extra-index-url` or `--find-links`, or
 replaces a pin with a path to a wheel, could have pip resolve a copy of a
 package whose dependencies were stripped, and the audit would then report clean
-for dependencies it never resolved. So on a `pull_request` event, and on a
-`merge_group` event (whose base is `merge_group.base_ref`), every requirement
-behind such a new line is also audited against the sources the base branch
-names.
+for dependencies it never resolved. So on every event whose payload carries a
+`pull_request` object (`pull_request`, `pull_request_target`,
+`pull_request_review` and `pull_request_review_comment`, compared with
+`pull_request.base.ref`) or a `merge_group` object (compared with
+`merge_group.base_ref`), every requirement behind such a new line is also
+audited against the sources the base branch names.
 
 **Which files.** The files the install step reads: each file the `manifests`
 patterns match, `pip-audit-requirements`, `local-version-manifest` and
 `sdist-wheels` when set, and every local file they include through `-r` or `-c`
-(resolved against the including file's directory, as pip does), each read the
+(resolved against the including file's directory, as pip does; a file reached
+through both is read both ways), each read the
 way pip builds a requirements file's logical lines: `\` continuations joined,
 `#` comments dropped, a UTF-8 or UTF-16/32 byte-order mark or a PEP 263
 `coding:` line honoured. With `project: 'true'` the `name @ url` entries of
@@ -243,13 +246,15 @@ abbreviation (`--extra-index`) included.
 
 **The comparison.** The step "Compare the manifests' package sources with the
 base branch" reads the base branch's current tip, not the `base.sha` the event
-recorded, from
+recorded, as one archive of the whole tree, from
 `$GITHUB_API_URL/repos/<base repository>/tarball/<base branch>` with the job's
 `github.token`, so a pull request whose manifests carry a source line needs
-`contents: read`, which the Usage example grants. It is the only step that
-holds the token, and it installs and builds nothing. A line is new when the
-same path on the base branch holds no line equal to it, whitespace runs
-collapsed. A read that fails with no HTTP status, a 429 or a 5xx is retried
+`contents: read`, which the Usage example grants. A symlink in that tree is
+followed as git checks it out, while it stays inside the tree; one that leaves
+it, dangles or loops reads as absent. The step is the only one that holds the
+token; it installs and builds nothing, and it runs Python with `-I`, so no
+module in the workspace is imported. A line is new when the same path on the
+base branch holds no line equal to it, whitespace runs collapsed. A read that fails with no HTTP status, a 429 or a 5xx is retried
 after 15 and then 30 seconds, printing
 `manifest sources: attempt <n> of 3: the base branch's tree could not be read (<reason>); retrying`.
 When the base still cannot be read, the endpoint answers any other status, or
@@ -263,7 +268,8 @@ that file and the files it includes through `-r` behind it; a constraint file's
 requirement only when it is new itself. Otherwise only the new path or URL
 requirements are. Each becomes a name requirement: a plain one as written,
 without its options, and a wheel path or URL as `<name>==<version>` from the
-wheel's file name, its build tag and any `+local` label cut. Anything else (a
+wheel's file name, its build tag and any `+local` label cut, keeping the extras
+of a `<name>[<extras>] @ <url>` requirement. Anything else (a
 directory, an sdist, a VCS URL, `-e`, a remote include, a requirement holding
 `$`) fails the
 step before anything is installed, printing
@@ -275,11 +281,16 @@ find-links, no-index and trusted-host options, its includes followed inside the
 base tree, a relative find-links path made absolute in the workspace. A file
 the base does not hold, or an unread base, has none, so pip's defaults and the
 runner's own configuration apply. For each name,
-`python -m pip index versions -vv --pre --ignore-requires-python --disable-pip-version-check <base options> <name>`
-asks whether those sources carry it. pip prints `No matching distribution found`
-both for a name no source carries and for a source it could not reach, so the
-name counts as absent only when every page pip could not fetch answered 404;
-any other failure is retried after 15 and 30 seconds, printing
+`python -I -m pip index versions -vv --pre --ignore-requires-python --disable-pip-version-check <audit-options indexes> <base options> <name>`
+asks whether those sources carry it, where `<audit-options indexes>` are the
+`--index-url` and `--extra-index-url` values `audit-options` gives pip-audit
+(spelled out in full, as `--index-url URL` or `--index-url=URL`), so the check
+asks the indexes the extra audit resolves against. pip prints
+`No matching distribution found` both for a name no source carries and for a
+source it could not reach or read, so the name counts as absent only when pip
+lists the locations it searched and every one of them answered
+`404 Client Error`. Any other failure, an unreachable, refused or skipped page
+or an ignored find-links location included, is retried after 15 and 30 seconds, printing
 `manifest sources: attempt <n> of 3: pip index versions <name> exited <status>; retrying`,
 and then fails the step with pip's output and
 `manifest sources: pip index versions <name> exited <status> on all 3 attempts, so whether the base branch's sources carry it is unknown: the manifests were NOT audited`.
@@ -305,7 +316,8 @@ on a source the pull request names can run that source's build code. When
 pip-audit's own manifest has a new line, today's install from it could install
 a pip-audit the pull request chose, so a virtual environment under
 `$RUNNER_TEMP` is created first, pip-audit is installed into it from that
-manifest's derived file (with `--only-binary=:all:` when `only-binary` is
+manifest's derived file, every requirement of which is behind any new line in
+it (with `--only-binary=:all:` when `only-binary` is
 `'true'`, without `--require-hashes`, retried as `install-retry` says), and the
 extra audits use it; the install and audits below then run as before.
 
@@ -316,14 +328,17 @@ those sources, and fails when they do not serve that version or it has an
 advisory: a find-links rebuild of a known package can now fail the audit. That
 is the one way this check changes a manifest that works under `v1.0.0`. A
 manifest whose source lines are unchanged is audited exactly as before, and so
-is every run that is not a `pull_request` or `merge_group` event: those read
-nothing and audit nothing extra.
+is every run whose payload carries neither a `pull_request` nor a
+`merge_group` object (a push, a schedule, a dispatch): those read nothing and
+audit nothing extra. So does a pull request whose manifests hold no source line
+at all.
 
 **What stays trusted.** A source line already on the base branch, on every
 later run; the files and directories an unchanged source line names, which are
 read from the pull request's tree, so a wheel swapped under an unchanged
 `--find-links` directory or behind an unchanged path line is used as it is; and
-every run that is not a pull request or merge group event.
+every run whose payload carries neither a `pull_request` nor a `merge_group`
+object.
 
 ## Retries
 
