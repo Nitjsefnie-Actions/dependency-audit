@@ -1,6 +1,7 @@
 """The extra audit against the base branch's sources, run through the action's own run: text."""
 import http.server
 import os
+import shlex
 import threading
 
 import pytest
@@ -28,7 +29,7 @@ def run_pr(tmp_path, head, base=None, audits=(FOUND,), checks=('0|botocore (1.29
 
 def derived(run, number=0):
     path = run.runner_temp / f'dependency-audit-sources/derived-{number:03}.txt'
-    return path.as_posix(), path.read_text(encoding='utf-8').replace(str(run.workspace), '{ws}')
+    return path.as_posix(), path.read_text(encoding='utf-8')
 
 
 # The issue's four repros, the adversary's 3a case (a post1 wheel with no
@@ -84,7 +85,7 @@ LOCAL = 'pytest @ https://x/pytest-9.2.0+osc1-py3-none-any.whl\n'
      ['--index-url', 'https://base.example/simple']),
     # A new path line puts only itself behind it; a base find-links path is the workspace's.
     ({'requirements.txt': f'-f w\n{PIN}./x-2.0-py3-none-any.whl --hash=sha256:a\n'},
-     {'requirements.txt': f'-f w\n{PIN}'}, {}, f'--find-links {{ws}}{os.sep}w\nx==2.0\n', None),
+     {'requirements.txt': f'-f w\n{PIN}'}, {}, '--find-links {w}\nx==2.0\n', None),
     ({'pyproject.toml': '[project]\ndependencies = ["x @ https://h/x-2.0-py3-none-any.whl"]\n'},
      {}, {'project': 'true'}, 'x==2.0\n', []),
     ({'pyproject.toml': '[project.optional-dependencies]\nweb = ["x @ file:///x-2.0-1-a-b-c.whl"]'},
@@ -99,8 +100,9 @@ def test_only_the_requirements_behind_a_new_line_get_the_extra_audit(
     run = run_pr(tmp_path, {'requirements.txt': PIN, **head}, {**PIP_AUDIT, **base},
                  audits=[CLEAN] * 4, checks=['0|x', INSTALLED], audit_options='--no-deps', **inputs)
     assert run.returncode == 0, run.stdout + run.stderr
-    assert derived(run)[1] == text
-    options = ['--find-links', os.path.join(run.workspace, 'w')] if options is None else options
+    find_links = os.path.join(run.workspace, 'w')  # quoted as pip's shlex.split reads it
+    assert derived(run)[1] == text.format(w=shlex.quote(find_links))
+    options = ['--find-links', find_links] if options is None else options
     assert run.pips[0] == CHECK + options + [text.splitlines()[-1].split('=')[0]]
     # The extra audit drops --no-deps, which today's audits keep.
     assert run.audits[0] == EXTRA + [derived(run)[0]] and run.audits[-1][2] == '--no-deps'
@@ -132,7 +134,7 @@ def test_a_new_line_in_pip_audits_manifest_puts_the_extra_audits_on_a_base_insta
     head = {'requirements.txt': PIN, 'requirements-pip-audit.txt': '-i x\npip-audit==2.10.1\n'}
     run = run_pr(tmp_path, head, audits=[CLEAN] * 2, checks=['0|x', INSTALLED], only_binary='true')
     assert run.returncode == 0, run.stdout + run.stderr
-    venv, path = (run.runner_temp / 'dependency-audit-venv').as_posix(), derived(run)[0]
+    venv, path = f'{run.runner_temp}/dependency-audit-venv', derived(run)[0]
     assert run.sequence == [
         f"python: {' '.join(CHECK)} pip-audit", f'python: -m venv {venv}',
         f'python: (venv) -m pip install --only-binary=:all: -r {path}',
