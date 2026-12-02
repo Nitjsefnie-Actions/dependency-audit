@@ -87,26 +87,21 @@ def test_audit_options_and_ignore_vulns_reach_every_invocation(tmp_path, plus, e
                              'GHSA-aaaa-bbbb-cccc']
 
 
-def test_project_is_audited_first(tmp_path):
+@pytest.mark.parametrize('extras', ['false', 'true'])
+def test_the_project_then_its_extras_are_audited_before_the_manifests(tmp_path, extras):
     run = _run_action(tmp_path, {'pyproject.toml': PYPROJECT, 'requirements.txt': 'x\n'},
-                      [CLEAN] * 2, project='true')
+                      [CLEAN] * 3, project='true', pyproject_extras=extras)
     assert run.returncode == 0, run.stderr
-    assert run.audits == [['--progress-spinner', 'off', '.'],
-                          ['--progress-spinner', 'off', '--requirement', 'requirements.txt']]
+    listed = f'{run.runner_temp}/dependency-audit-extras.txt'
+    assert run.audits == [['--progress-spinner', 'off', '.']] + [
+        ['--progress-spinner', 'off', '--requirement', name]
+        for name in [listed] * (extras == 'true') + ['requirements.txt']]
     assert run.stdout.index('auditing the project (pyproject.toml)') \
         < run.stdout.index('auditing requirements.txt')
-
-
-def test_pyproject_extras_are_audited_after_the_project_and_before_the_manifests(tmp_path):
-    run = _run_action(tmp_path, {'pyproject.toml': PYPROJECT, 'requirements.txt': 'x\n'},
-                      [CLEAN] * 3, project='true', pyproject_extras='true')
-    assert run.returncode == 0, run.stderr
-    extras = _requirements(run.audits[1])[0]
-    assert extras == f'{run.runner_temp}/dependency-audit-extras.txt'
-    assert Path(extras).read_text(encoding='utf-8').splitlines() == [
-        'requests>=2.32', 'rich', 'sphinx==8.1.3']
-    assert _audited(run) == ['.', extras, 'requirements.txt']
-    assert 'requests>=2.32\nrich\nsphinx==8.1.3\n' in run.stdout
+    if extras == 'true':
+        assert Path(listed).read_text(encoding='utf-8').splitlines() == [
+            'requests>=2.32', 'rich', 'sphinx==8.1.3']
+        assert 'requests>=2.32\nrich\nsphinx==8.1.3\n' in run.stdout
 
 
 @pytest.mark.parametrize('pyproject', ['[project]\nname = "example"\n',

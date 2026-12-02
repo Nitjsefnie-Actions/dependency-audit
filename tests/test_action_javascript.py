@@ -292,25 +292,20 @@ def test_the_audit_reads_a_copy_of_the_lockfile_and_no_workspace_config(
         assert pins['dir'] == ('workspace' if reads_workspace else scratch.name), call
 
 
-def test_a_failed_pnpm_config_read_stops_the_job_before_the_audit(tmp_path):
-    run = run_pnpm(tmp_path, config=(1, '', f'ERR_PNPM_X {HOSTILE}\n'))
-    assert (run.returncode, run.failed_step) == (1, 6)
-    assert run.stdout.splitlines() == [
-        '12.23.0', 'ERR_PNPM_X x??error??y?0Az', 'w? v',
-        "pnpm config get audit exited 1: pnpm could not read the workspace's audit settings"
-        + NOT_AUDITED]
-
-
-def test_an_npm_workspace_setting_stops_the_job_before_the_audit(tmp_path):
-    refusal = (1, '', 'npm error code ENOWORKSPACES\nnpm error ::error::x%0A\n')
-    run = run_npm(tmp_path, workspace=refusal)
-    assert (run.returncode, run.failed_step) == (1, 6)
-    assert calls(run) == [f'npm: {WORKSPACE_GET[4:]}']
-    assert run.stdout.splitlines() == [
-        'npm error code ENOWORKSPACES', 'npm error ??error??x?0A',
-        'npm config get workspace exited 1: npm refused or failed the workspace check, as it'
-        ' does when its configuration names a workspace, which would audit only part of the'
-        ' lockfile' + NOT_AUDITED]
+@pytest.mark.parametrize('manager, printed', [
+    ('pnpm', ['12.23.0', 'ERR_PNPM_X x??error??y?0Az', 'w? v',
+              "pnpm config get audit exited 1: pnpm could not read the workspace's audit settings"
+              + NOT_AUDITED]),
+    ('npm', ['npm error code ENOWORKSPACES', 'npm error ??error??x?0A',
+             'npm config get workspace exited 1: npm refused or failed the workspace check, as it'
+             ' does when its configuration names a workspace, which would audit only part of the'
+             ' lockfile' + NOT_AUDITED])])
+def test_a_failed_settings_read_stops_the_job_before_the_audit(tmp_path, manager, printed):
+    run = (run_pnpm(tmp_path, config=(1, '', f'ERR_PNPM_X {HOSTILE}\n')) if manager == 'pnpm' else
+           run_npm(tmp_path, workspace=(1, '', 'npm error code ENOWORKSPACES\n'
+                                               'npm error ::error::x%0A\n')))
+    assert (run.returncode, run.failed_step, run.stdout.splitlines()) == (1, 6, printed)
+    assert manager == 'pnpm' or calls(run) == [f'npm: {WORKSPACE_GET[4:]}']
 
 
 def test_the_reports_stay_out_of_the_workspace(tmp_path):
@@ -359,30 +354,18 @@ def test_npm_retries_only_a_429_or_5xx_status(tmp_path, status, transient):
     assert f'exited 1: {verdict}' in attempt_lines(run)[0]
 
 
-def test_npm_advisories_list_each_one_and_win_over_exit_0(tmp_path):
-    second = npm_entry('qs', 'low', 'Prototype Pollution in qs', '>=6.0.0 <6.2.4',
-                       'GHSA-gqgv-6jq5-jjj9')
-    dependent = {'name': 'app', 'severity': 'high', 'via': ['lodash'], 'range': '*'}
-    report = npm_report(npm_entry('lodash', 'high'), second, dependent, INFO)
-    run = run_npm(tmp_path, (0, report, ''))
-    assert run.returncode == 1
-    assert run.stdout.splitlines() == [
-        f'attempt 1 of 3, {NPM} exited 0: advisories — 3 vulnerable packages of severity low'
-        ' or above',
-        f'  {LODASH}) {LODASH_GHSA}',
-        '  qs low: Prototype Pollution in qs (vulnerable >=6.0.0 <6.2.4) GHSA-gqgv-6jq5-jjj9']
-    assert run.sleeps == []
-
-
-def test_npm_tries_three_times_with_two_30_second_sleeps(tmp_path):
-    run = run_npm(tmp_path, *[(1, npm_http(503), 'npm warn audit 503\n')] * 3)
-    assert run.returncode == 1
-    assert run.sleeps == [30, 30]
-    assert run.stdout.splitlines() == [
+@pytest.mark.parametrize('manager', ['npm', 'pnpm'])
+def test_three_transient_attempts_sleep_30_seconds_twice_then_fail(tmp_path, manager):
+    status, stderr = (503, ['npm warn audit 503']) if manager == 'npm' else (429, [])
+    run = (run_npm(tmp_path, *[(1, npm_http(503), 'npm warn audit 503\n')] * 3) if manager == 'npm'
+           else run_pnpm(tmp_path, *[(1, pnpm_http(429), '')] * 3))
+    command = NPM if manager == 'npm' else PNPM
+    assert (run.returncode, run.sleeps) == (1, [30, 30])
+    assert run.stdout.splitlines() == ['12.23.0'] * (manager == 'pnpm') + [
         line for attempt in (1, 2, 3) for line in (
-            f'attempt {attempt} of 3, {NPM} exited 1: transient — the advisory endpoint'
-            ' answered 503',
-            'npm warn audit 503')] + ['the advisory endpoint answered 503' + UNAVAILABLE]
+            f'attempt {attempt} of 3, {command} exited 1: transient — the advisory endpoint'
+            f' answered {status}', *stderr)] + [
+                f'the advisory endpoint answered {status}' + UNAVAILABLE]
 
 
 # --- pnpm's verdicts (item 5), and both managers' first-attempt endings. ---
@@ -430,31 +413,31 @@ def test_pnpm_retries_when_every_status_is_429_or_5xx(tmp_path, statuses):
     assert run.sleeps == [30]
 
 
-def test_pnpm_tries_three_times_then_fails(tmp_path):
-    run = run_pnpm(tmp_path, *[(1, pnpm_http(429), '')] * 3)
-    assert run.returncode == 1
-    assert len(attempt_lines(run)) == 3 and run.sleeps == [30, 30]
-    assert run.stdout.splitlines()[-1] == 'the advisory endpoint answered 429' + UNAVAILABLE
+QS = npm_entry('qs', 'low', 'Prototype Pollution in qs', '>=6.0.0 <6.2.4', 'GHSA-gqgv-6jq5-jjj9')
+MINIMIST = pnpm_advisory('minimist', 'Prototype Pollution', '<1.2.6', '>=1.2.6',
+                         'GHSA-vh95-rmgr-6w4m')
 
 
-def test_pnpm_advisories_list_each_one(tmp_path):
-    second = pnpm_advisory('minimist', 'Prototype Pollution', '<1.2.6', '>=1.2.6',
-                           'GHSA-vh95-rmgr-6w4m')
-    run = run_pnpm(tmp_path, (0, pnpm_report(pnpm_advisory(), second, None), ''))
-    assert run.returncode == 1
-    assert run.stdout.splitlines()[1:] == [
-        f'attempt 1 of 3, {PNPM} exited 0: advisories — 3 advisory findings',
-        f'  {LODASH}, patched >=4.17.21) {LODASH_GHSA}',
-        '  minimist high: Prototype Pollution (vulnerable <1.2.6, patched >=1.2.6)'
-        ' GHSA-vh95-rmgr-6w4m']
-
-
-@pytest.mark.parametrize('ecosystems, verdict', [
-    ('npm', '1 vulnerable package of severity low or above'), ('pnpm', '1 advisory finding')])
-def test_one_finding_is_counted_in_the_singular(tmp_path, ecosystems, verdict):
-    run = (run_npm(tmp_path, (1, npm_report(npm_entry('lodash', 'high')), ''))
-           if ecosystems == 'npm' else run_pnpm(tmp_path, (1, pnpm_report(pnpm_advisory()), '')))
-    assert attempt_lines(run)[0].endswith(f'exited 1: advisories — {verdict}')
+# Each advisory is listed and counted, in the singular for one, and wins over exit 0.
+@pytest.mark.parametrize('manager, report, code, printed', [
+    ('npm', npm_report(npm_entry('lodash', 'high'), QS, {
+        'name': 'app', 'severity': 'high', 'via': ['lodash'], 'range': '*'}, INFO), 0,
+     ['3 vulnerable packages of severity low or above', f'  {LODASH}) {LODASH_GHSA}',
+      '  qs low: Prototype Pollution in qs (vulnerable >=6.0.0 <6.2.4) GHSA-gqgv-6jq5-jjj9']),
+    ('npm', npm_report(npm_entry('lodash', 'high')), 1,
+     ['1 vulnerable package of severity low or above', f'  {LODASH}) {LODASH_GHSA}']),
+    ('pnpm', pnpm_report(pnpm_advisory(), MINIMIST, None), 0,
+     ['3 advisory findings', f'  {LODASH}, patched >=4.17.21) {LODASH_GHSA}',
+      '  minimist high: Prototype Pollution (vulnerable <1.2.6, patched >=1.2.6)'
+      ' GHSA-vh95-rmgr-6w4m']),
+    ('pnpm', pnpm_report(pnpm_advisory()), 1,
+     ['1 advisory finding', f'  {LODASH}, patched >=4.17.21) {LODASH_GHSA}'])])
+def test_advisories_are_listed_and_counted(tmp_path, manager, report, code, printed):
+    run = (run_npm if manager == 'npm' else run_pnpm)(tmp_path, (code, report, ''))
+    command = NPM if manager == 'npm' else PNPM
+    assert run.stdout.splitlines() == ['12.23.0'] * (manager == 'pnpm') + [
+        f'attempt 1 of 3, {command} exited {code}: advisories — {printed[0]}', *printed[1:]]
+    assert (run.returncode, run.sleeps) == (1, [])
 
 
 # --- The output filter (item 6). ---
