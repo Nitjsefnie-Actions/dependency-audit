@@ -346,8 +346,8 @@ def plan(attempt, files):
     if unconvertible:
         print(f'{PREFIX}the manifests were NOT audited')
         return 1
-    for argv, name in checks.items():
-        with open(os.path.join(directory, name), 'w', encoding='utf-8') as handle:
+    for argv, name in checks.items():  # LF: bash's read keeps a CR in the argument
+        with open(os.path.join(directory, name), 'w', encoding='utf-8', newline='\n') as handle:
             handle.write(''.join(f'{word}\n' for word in argv))
     with open(os.path.join(directory, 'plan.json'), 'w', encoding='utf-8') as handle:
         json.dump(audits, handle)
@@ -405,7 +405,7 @@ def finish():
         if audit['pip_audit']:
             with open(os.path.join(directory, 'pip-audit.txt'), 'w', encoding='utf-8') as handle:
                 handle.write(derived)
-    with open(os.path.join(directory, 'audits.txt'), 'w', encoding='utf-8') as handle:
+    with open(os.path.join(directory, 'audits.txt'), 'w', encoding='utf-8', newline='\n') as handle:
         handle.writelines(listed)
     return 0
 
