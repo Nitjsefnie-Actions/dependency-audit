@@ -7,49 +7,34 @@ from _action_harness import CLEAN, INSTALLED, _audited, _requirements, _run_acti
 
 # --- Manifest expansion (rule 4) and progress (rule 13). ---
 
-@pytest.mark.parametrize('separator', [' ', '\n  '])
-def test_patterns_expand_in_the_order_given_and_each_in_sorted_order(tmp_path, separator):
-    files = ('b/requirements-z.txt', 'b/requirements-a.txt', 'a/req-2.txt', 'a/req-1.txt',
-             'a/other.txt', 'requirements-root.txt')
-    expected = ['b/requirements-a.txt', 'b/requirements-z.txt', 'a/req-1.txt', 'a/req-2.txt']
-    run = _run_action(tmp_path, files, [CLEAN] * 4,
-                      manifests=separator.join(('b/requirements*.txt', 'a/req-?.txt')) + '\n')
-    assert run.returncode == 0, run.stderr
-    assert _audited(run) == expected
+EXPANDED = ('b/requirements-z.txt', 'b/requirements-a.txt', 'a/req-2.txt', 'a/req-1.txt',
+            'a/other.txt', 'requirements-root.txt')
+
+
+# Each pattern's matches in sorted order, the patterns in the order given; a
+# literal must exist, and no match at all names the patterns and installs nothing.
+@pytest.mark.parametrize('files, manifests, audited, refusal', [
+    *((EXPANDED, separator.join(('b/requirements*.txt', 'a/req-?.txt')) + '\n',
+       ['b/requirements-a.txt', 'b/requirements-z.txt', 'a/req-1.txt', 'a/req-2.txt'], [])
+      for separator in (' ', '\n  ')),
+    (('requirements.txt', 'requirements-b.txt', 'requirements-a.txt', 'other.txt',
+      'sub/requirements-c.txt', 'requirements-a.in'), None,
+     ['requirements-a.txt', 'requirements-b.txt', 'requirements.txt'], []),
+    (('backend/requirements.txt', 'requirements-test.txt', 'requirements-dev.txt'),
+     'backend/requirements.txt requirements*.txt',
+     ['backend/requirements.txt', 'requirements-dev.txt', 'requirements-test.txt'], []),
+    (('requirements.txt',), 'requirements.txt requirements-dev.txt', [], ['requirements-dev.txt']),
+    (('other.txt',), 'a/*.txt b/req-?.txt c/[ab].txt', [],
+     ['a/*.txt b/req-?.txt c/[ab].txt', 'nothing to audit'])])
+def test_patterns_expand_in_the_order_given_and_each_in_sorted_order(
+        tmp_path, files, manifests, audited, refusal):
+    inputs = {} if manifests is None else {'manifests': manifests}
+    run = _run_action(tmp_path, files, [CLEAN] * 4, **inputs)
+    assert (run.returncode, _audited(run)) == (1 if refusal else 0, audited), run.stderr
     assert [line for line in run.stdout.splitlines() if line.startswith('auditing ')] == [
-        f'auditing {manifest}' for manifest in expected]
-
-
-def test_the_default_pattern_takes_root_requirements_manifests_only(tmp_path):
-    files = ('requirements.txt', 'requirements-b.txt', 'requirements-a.txt', 'other.txt',
-             'sub/requirements-c.txt', 'requirements-a.in')
-    run = _run_action(tmp_path, files, [CLEAN] * 3)
-    assert run.returncode == 0, run.stderr
-    assert _audited(run) == ['requirements-a.txt', 'requirements-b.txt', 'requirements.txt']
-
-
-def test_a_missing_literal_manifest_fails_before_any_pip_audit_call(tmp_path):
-    run = _run_action(tmp_path, ('requirements.txt',), [CLEAN] * 2,
-                      manifests='requirements.txt requirements-dev.txt')
-    assert run.returncode == 1
-    assert 'requirements-dev.txt' in run.stderr
-    assert run.audits == [] and run.pips == []
-
-
-def test_literals_and_globs_mix_in_the_order_given(tmp_path):
-    files = ('backend/requirements.txt', 'requirements-test.txt', 'requirements-dev.txt')
-    run = _run_action(tmp_path, files, [CLEAN] * 3,
-                      manifests='backend/requirements.txt requirements*.txt')
-    assert run.returncode == 0, run.stderr
-    assert _audited(run) == ['backend/requirements.txt', 'requirements-dev.txt',
-                             'requirements-test.txt']
-
-
-def test_no_match_names_the_patterns_and_installs_nothing(tmp_path):
-    run = _run_action(tmp_path, ('other.txt',), manifests='a/*.txt b/req-?.txt c/[ab].txt')
-    assert run.returncode == 1
-    assert 'a/*.txt b/req-?.txt c/[ab].txt' in run.stderr and 'nothing to audit' in run.stderr
-    assert run.audits == [] and run.pips == []
+        f'auditing {manifest}' for manifest in audited]
+    assert all(text in run.stderr for text in refusal) and (run.pips == []) == bool(refusal)
+    assert all('--ignore-vuln' not in argv for argv in run.audits)  # none given
 
 
 def test_a_matched_name_holding_a_glob_character_is_audited_as_itself(tmp_path):
@@ -83,16 +68,23 @@ def run_local(tmp_path, plan, manifest=TEST_MANIFEST.format(plus='+'), **inputs)
                        local_version_manifest='requirements-test.txt', **inputs)
 
 
-def test_audit_options_reach_every_invocation(tmp_path):
+# The local-version pin spelled with %2B and with a plain +, with and without extras.
+@pytest.mark.parametrize('plus, extras, audits', [('%2B', 'true', 5), ('+', 'false', 4)])
+def test_audit_options_and_ignore_vulns_reach_every_invocation(tmp_path, plus, extras, audits):
     files = {'pyproject.toml': PYPROJECT, 'requirements-dev.txt': 'x\n',
-             'requirements-test.txt': TEST_MANIFEST.format(plus='%2B')}
-    run = _run_action(tmp_path, files, [CLEAN] * 5, manifests='requirements-dev.txt',
+             'requirements-test.txt': TEST_MANIFEST.format(plus=plus)}
+    run = _run_action(tmp_path, files, [CLEAN] * audits, manifests='requirements-dev.txt',
                       audit_options='--disable-pip\n --require-hashes', project='true',
-                      pyproject_extras='true', local_version_manifest='requirements-test.txt')
+                      pyproject_extras=extras, local_version_manifest='requirements-test.txt',
+                      ignore_vulns='PYSEC-2024-1  # tracked in #123; clears when 2.1 ships\n'
+                                   '# a whole-line comment\n  GHSA-aaaa-bbbb-cccc\n')
     assert run.returncode == 0, run.stderr
-    assert len(run.audits) == 5
-    for argv in run.audits:
+    assert len(run.audits) == audits
+    for argv in run.audits:  # ignore-vulns in order, without their comments
         assert argv[:4] == ['--progress-spinner', 'off', '--disable-pip', '--require-hashes']
+        assert argv.count('--ignore-vuln') == 2
+        assert argv[-4:] == ['--ignore-vuln', 'PYSEC-2024-1', '--ignore-vuln',
+                             'GHSA-aaaa-bbbb-cccc']
 
 
 def test_project_is_audited_first(tmp_path):
@@ -154,38 +146,28 @@ def test_a_local_version_manifest_without_exactly_one_wheel_pin_fails(tmp_path, 
     assert run.audits == []
 
 
-def test_a_clean_local_version_run_that_skipped_a_requirement_fails(tmp_path):
-    run = run_local(tmp_path, [CLEAN, '0|Name Skip Reason\\npytest local version', CLEAN])
-    assert run.returncode == 1
-    assert 'pip-audit skipped a requirement it did not audit:\nName Skip Reason' in run.stderr
-
-
-def test_the_local_version_pair_is_one_attempt(tmp_path):
-    run = run_local(tmp_path, [CLEAN, CLEAN, '1|Connection reset by peer', CLEAN, CLEAN])
-    assert run.returncode == 0, run.stderr
-    assert [argv[-1] for argv in run.audits[1:]] == [
-        'requirements-test.txt', _requirements(run.audits[2])[0]] * 2
-    assert run.sleeps == [15]
-
-
-def test_the_local_version_release_is_audited_only_after_the_file_passes(tmp_path):
-    run = run_local(tmp_path, [CLEAN, '1|Found 1 known vulnerability'])
-    assert run.returncode == 1
-    assert len(run.audits) == 2 and 'pip-audit reported findings:' in run.stderr
-
-
-def test_window_kills_the_local_version_pair_at_45_seconds_in_total(tmp_path):
-    run = run_local(tmp_path, [CLEAN, '0@30|file clean', '0@20|late', CLEAN, CLEAN],
-                    audit_retry='window')
-    assert run.returncode == 0, run.stderr
-    assert run.timeouts == [45, 45, 15, 45, 45] and run.sleeps == [5]
-
-
-def test_window_skips_the_second_call_of_a_pair_with_no_time_left(tmp_path):
-    run = run_local(tmp_path, [CLEAN, '0@45|file clean', CLEAN, CLEAN], audit_retry='window')
-    assert run.returncode == 0, run.stderr
-    assert run.timeouts == [45, 45, 45, 45] and run.sleeps == [5]
-    assert len(run.audits) == 4
+# The file and its derived release are one attempt, the release audited only
+# once the file passes; under window the pair shares one 45-second budget.
+@pytest.mark.parametrize('plan, retry, audited, timeouts, sleeps, refusal', [
+    ([CLEAN, CLEAN, '1|Connection reset by peer', CLEAN, CLEAN], 'three-attempts',
+     'dev file release file release', [], [15], ''),
+    ([CLEAN, '1|Found 1 known vulnerability'], 'three-attempts', 'dev file', [], [],
+     'pip-audit reported findings:'),
+    ([CLEAN, '0|Name Skip Reason\\npytest local version', CLEAN], 'three-attempts',
+     'dev file release', [], [],
+     'pip-audit skipped a requirement it did not audit:\nName Skip Reason'),
+    ([CLEAN, '0@30|file clean', '0@20|late', CLEAN, CLEAN], 'window',
+     'dev file release file release', [45, 45, 15, 45, 45], [5], ''),
+    ([CLEAN, '0@45|file clean', CLEAN, CLEAN], 'window', 'dev file file release', [45] * 4, [5],
+     '')])
+def test_the_local_version_pair_is_one_attempt(
+        tmp_path, plan, retry, audited, timeouts, sleeps, refusal):
+    run = run_local(tmp_path, plan, audit_retry=retry)
+    names = {'dev': 'requirements-dev.txt', 'file': 'requirements-test.txt',
+             'release': f'{run.runner_temp}/dependency-audit-local-version.txt'}
+    assert [argv[-1] for argv in run.audits] == [names[call] for call in audited.split()]
+    assert (run.returncode, run.timeouts, run.sleeps) == (bool(refusal), timeouts, sleeps)
+    assert refusal in run.stderr
 
 
 SDIST_MANIFEST = '''PyYAML==6.0.2 \\
@@ -238,24 +220,3 @@ def test_no_sdist_wheels_builds_nothing_and_sets_no_pip_environment(tmp_path):
     assert run.returncode == 0, run.stderr
     assert len(run.pips) == 1
     assert run.audit_env == ['PIP_FIND_LINKS=unset PIP_ONLY_BINARY=unset']
-
-
-def test_empty_ignore_vulns_adds_no_ignore_vuln(tmp_path):
-    run = _run_action(tmp_path, ('requirements-a.txt', 'requirements-b.txt'), [CLEAN] * 2)
-    assert run.returncode == 0, run.stderr
-    assert all('--ignore-vuln' not in argv for argv in run.audits)
-
-
-def test_ignore_vulns_reach_every_invocation_in_order_without_their_comments(tmp_path):
-    files = {'pyproject.toml': PYPROJECT, 'requirements-dev.txt': 'x\n',
-             'requirements-test.txt': TEST_MANIFEST.format(plus='+')}
-    run = _run_action(tmp_path, files, [CLEAN] * 4, manifests='requirements-dev.txt',
-                      project='true', local_version_manifest='requirements-test.txt',
-                      ignore_vulns='PYSEC-2024-1  # tracked in #123; clears when 2.1 ships\n'
-                                   '# a whole-line comment\n  GHSA-aaaa-bbbb-cccc\n')
-    assert run.returncode == 0, run.stderr
-    assert len(run.audits) == 4
-    for argv in run.audits:
-        assert argv.count('--ignore-vuln') == 2
-        assert argv[-4:] == ['--ignore-vuln', 'PYSEC-2024-1', '--ignore-vuln',
-                             'GHSA-aaaa-bbbb-cccc']

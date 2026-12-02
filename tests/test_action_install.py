@@ -21,33 +21,22 @@ def test_the_install_reads_the_pip_audit_manifest_with_the_chosen_options(
     assert run.sequence[0].startswith('python: ')
 
 
-def test_whole_command_retries_a_failed_install_with_doubling_pauses(tmp_path):
-    run = _run_action(tmp_path, ('requirements.txt',), [CLEAN],
-                      ('3|err down', '3|err down', INSTALLED))
-    assert run.returncode == 0, run.stderr
-    assert (len(run.pips), run.sleeps) == (3, [1, 2])
-    assert 'exit 3, retrying in 1s\n' in run.stderr and 'exit 3, retrying in 2s\n' in run.stderr
-
-
-def test_whole_command_gives_up_with_pips_status_at_the_300_second_budget(tmp_path):
-    run = _run_action(tmp_path, ('requirements.txt',), [CLEAN], ['3|err down'] * 12)
-    assert run.returncode == 3
-    assert (len(run.pips), run.sleeps) == (9, [1, 2, 4, 8, 16, 32, 64, 128])
-    assert run.audits == []
-
-
 # pip's own run time counts toward the budget: a retry whose pause ends at
-# exactly 300 seconds runs, one that would end at 301 does not.
+# exactly 300 seconds runs, one that would end at 301 does not. Pauses double
+# from 1 second, each announced, and giving up keeps pip's own status.
 @pytest.mark.parametrize('plan, installs, sleeps, status', [
+    (('3|err down', '3|err down', INSTALLED), 3, [1, 2], 0),
+    (['3|err down'] * 12, 9, [1, 2, 4, 8, 16, 32, 64, 128], 3),
     (['3@299|err down', INSTALLED], 2, [1], 0),
     (['3@300|err down', INSTALLED], 1, [], 3),
     (['3@40|err down'] * 7, 6, [1, 2, 4, 8, 16], 3)])
-def test_whole_command_counts_pips_run_time_toward_the_budget(
+def test_whole_command_retries_with_doubling_pauses_within_300_seconds(
         tmp_path, plan, installs, sleeps, status):
     run = _run_action(tmp_path, ('requirements.txt',), [CLEAN], plan)
     assert run.returncode == status, run.stderr
     assert (len(run.pips), run.sleeps) == (installs, sleeps)
     assert len(run.audits) == (1 if status == 0 else 0)
+    assert all(f'exit 3, retrying in {pause}s\n' in run.stderr for pause in sleeps)
 
 
 @pytest.mark.parametrize('install_retry, options', [

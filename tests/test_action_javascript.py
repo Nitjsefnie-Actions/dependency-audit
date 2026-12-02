@@ -327,7 +327,7 @@ def test_the_reports_stay_out_of_the_workspace(tmp_path):
 NO_FIELD = 'unreadable — the report carried neither an error nor a vulnerabilities field'
 
 
-@pytest.mark.parametrize('reply, line', [
+NPM_FIRST_ATTEMPT = [
     ((0, npm_report(), ''), CLEAN_LINE),
     ((0, npm_report(INFO), ''), CLEAN_LINE),
     ((1, npm_report(INFO), ''),
@@ -343,15 +343,7 @@ NO_FIELD = 'unreadable — the report carried neither an error nor a vulnerabili
      'unreachable — the error report gave no reason'),
     ((1, NPM_REFUSED, ''),
      f'unreachable — request to {BULK_PRINTED} failed? reason? connect ECONNREFUSED'
-     ' 127.0.0.1?443')])
-def test_npm_verdicts_that_end_on_the_first_attempt(tmp_path, reply, line):
-    run = run_npm(tmp_path, reply)
-    printed = [f'attempt 1 of 3, {NPM} exited {reply[0]}: {line}']
-    if not line.startswith('clean'):
-        printed += [*reply[2].splitlines(), line.split(' — ', 1)[1] + NOT_AUDITED]
-    assert run.stdout.splitlines() == printed
-    assert run.sleeps == []
-    assert run.returncode == (0 if line.startswith('clean') else 1)
+     ' 127.0.0.1?443')]
 
 
 @pytest.mark.parametrize('status, transient', [
@@ -392,9 +384,9 @@ def test_npm_tries_three_times_with_two_30_second_sleeps(tmp_path):
             'npm warn audit 503')] + ['the advisory endpoint answered 503' + UNAVAILABLE]
 
 
-# --- pnpm's verdicts (item 5). ---
+# --- pnpm's verdicts (item 5), and both managers' first-attempt endings. ---
 
-@pytest.mark.parametrize('reply, line', [
+PNPM_FIRST_ATTEMPT = [
     ((0, pnpm_report(), ''), CLEAN_LINE),
     ((1, pnpm_report(), ''),
      'unreadable — the report carried an empty advisories map but pnpm exited 1'),
@@ -411,10 +403,15 @@ def test_npm_tries_three_times_with_two_30_second_sleeps(tmp_path):
     ((1, pnpm_http(5031), ''), f'unreachable — {pnpm_http_printed(5031)}'),
     ((1, '{"error": {"code": "ERR_PNPM_X"}}', ''), 'unreachable — the error report gave no reason'),
     ((1, json.dumps({'error': {'code': 'ECONNREFUSED', 'message': 'connect ECONNREFUSED'}}), ''),
-     'unreachable — connect ECONNREFUSED')])
-def test_pnpm_verdicts_that_end_on_the_first_attempt(tmp_path, reply, line):
-    run = run_pnpm(tmp_path, reply)
-    printed = ['12.23.0', f'attempt 1 of 3, {PNPM} exited {reply[0]}: {line}']
+     'unreachable — connect ECONNREFUSED')]
+
+
+@pytest.mark.parametrize('manager, reply, line', [('npm', *row) for row in NPM_FIRST_ATTEMPT]
+                         + [('pnpm', *row) for row in PNPM_FIRST_ATTEMPT])
+def test_verdicts_that_end_on_the_first_attempt(tmp_path, manager, reply, line):
+    run = (run_npm if manager == 'npm' else run_pnpm)(tmp_path, reply)
+    printed = ['12.23.0'] * (manager == 'pnpm') + [
+        f"attempt 1 of 3, {NPM if manager == 'npm' else PNPM} exited {reply[0]}: {line}"]
     if not line.startswith('clean'):
         printed += [*reply[2].splitlines(), line.split(' — ', 1)[1] + NOT_AUDITED]
     assert run.stdout.splitlines() == printed
