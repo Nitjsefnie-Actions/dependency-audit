@@ -61,10 +61,12 @@ jobs:
           pnpm-version: '12.23.0'
 ```
 
-The action takes no token or secret and does not check the repository out:
-the checkout step runs first, with `persist-credentials: false` because
-nothing in the job pushes. Its steps run under `bash` in
-`$GITHUB_WORKSPACE`.
+The action takes no secret, and its one use of the job's `github.token` is to
+read the base branch on a pull request; see
+[Package sources a pull request adds](#package-sources-a-pull-request-adds).
+It does not check the repository out: the checkout step runs first, with
+`persist-credentials: false` because nothing in the job pushes. Its steps run
+under `bash` in `$GITHUB_WORKSPACE`.
 
 - **The cron is what keeps the gate answering.** Every other gate answers
   "did this commit break something", so push and pull request events suit
@@ -156,7 +158,10 @@ takes the same form. `<names>` are the packages the manifest pins, and
 
 ## What is audited
 
-In this order, each by its own pip-audit invocation:
+In this order, each by its own pip-audit invocation, after any audit against
+the base branch's sources that
+[Package sources a pull request adds](#package-sources-a-pull-request-adds)
+describes:
 
 1. With `project: 'true'`, the project:
    `pip-audit --progress-spinner off <audit-options> .`.
@@ -201,6 +206,124 @@ files of one invocation in one internal pip run, and a hash-pinned manifest
 beside unhashed ones switches that run to hash mode, which fails on the
 hashes the others do not carry. Each manifest is consumed by its own install,
 so each is audited the way that install consumes it.
+
+## Package sources a pull request adds
+
+A requirements file can name where pip finds a package as well as which one. A
+pull request that adds `--index-url`, `--extra-index-url` or `--find-links`, or
+replaces a pin with a path to a wheel, could have pip resolve a copy of a
+package whose dependencies were stripped, and the audit would then report clean
+for dependencies it never resolved. So on a `pull_request` event, and on a
+`merge_group` event (whose base is `merge_group.base_ref`), every requirement
+behind such a new line is also audited against the sources the base branch
+names.
+
+**Which files.** The files the install step reads: each file the `manifests`
+patterns match, `pip-audit-requirements`, `local-version-manifest` and
+`sdist-wheels` when set, and every local file they include through `-r` or `-c`
+(resolved against the including file's directory, as pip does), each read the
+way pip builds a requirements file's logical lines: `\` continuations joined,
+`#` comments dropped, a UTF-8 or UTF-16/32 byte-order mark or a PEP 263
+`coding:` line honoured. With `project: 'true'` the `name @ url` entries of
+`pyproject.toml`'s `[project].dependencies` count too, and with
+`pyproject-extras: 'true'` those of every optional-dependencies list.
+
+**Which lines.** A line is a package source line unless it is a plain name
+requirement (a name, extras, version specifiers and a marker, with only
+`--hash` or `--config-settings` after it) or a line of options that never
+choose where a package comes from (`--no-binary`, `--only-binary`,
+`--prefer-binary`, `--require-hashes`, `--no-require-hashes`, `--pre`,
+`--all-releases`, `--only-final`, `--use-feature`, `--hash`,
+`--config-settings`). So `-i`/`--index-url`, `--extra-index-url`, `--no-index`,
+`-f`/`--find-links`, `--trusted-host`, `-e`, a path, URL, VCS or
+`name @ url` requirement, an archive file name, an `-r`/`-c` include, a line
+holding `$` (pip substitutes `${NAME}` from the environment) and every line pip
+would not parse all count. Options are resolved as pip resolves them, a unique
+abbreviation (`--extra-index`) included.
+
+**The comparison.** The step "Compare the manifests' package sources with the
+base branch" reads the base branch's current tip, not the `base.sha` the event
+recorded, from
+`$GITHUB_API_URL/repos/<base repository>/tarball/<base branch>` with the job's
+`github.token`, so a pull request whose manifests carry a source line needs
+`contents: read`, which the Usage example grants. It is the only step that
+holds the token, and it installs and builds nothing. A line is new when the
+same path on the base branch holds no line equal to it, whitespace runs
+collapsed. A read that fails with no HTTP status, a 429 or a 5xx is retried
+after 15 and then 30 seconds, printing
+`manifest sources: attempt <n> of 3: the base branch's tree could not be read (<reason>); retrying`.
+When the base still cannot be read, the endpoint answers any other status, or
+`GITHUB_API_URL` or the token is empty, the step prints
+`manifest sources: the base branch's tree could not be read (<reason>), so every package source line counts as new`
+and goes on: an unreadable base never fails the step by itself.
+
+**Which requirements are behind a new line.** In each file the install step
+reads, a new option line, include or unparsed line puts every requirement of
+that file and the files it includes through `-r` behind it; a constraint file's
+requirement only when it is new itself. Otherwise only the new path or URL
+requirements are. Each becomes a name requirement: a plain one as written,
+without its options, and a wheel path or URL as `<name>==<version>` from the
+wheel's file name, its build tag and any `+local` label cut. Anything else (a
+directory, an sdist, a VCS URL, `-e`, a remote include, a requirement holding
+`$`) fails the
+step before anything is installed, printing
+`manifest sources: <file>: '<line>' cannot be audited against the base branch's sources: only building it would give its name and version`
+and `manifest sources: the manifests were NOT audited`.
+
+**The base branch's sources.** For each such file, its base copy's index,
+find-links, no-index and trusted-host options, its includes followed inside the
+base tree, a relative find-links path made absolute in the workspace. A file
+the base does not hold, or an unread base, has none, so pip's defaults and the
+runner's own configuration apply. For each name,
+`python -m pip index versions -vv --pre --ignore-requires-python --disable-pip-version-check <base options> <name>`
+asks whether those sources carry it. pip prints `No matching distribution found`
+both for a name no source carries and for a source it could not reach, so the
+name counts as absent only when every page pip could not fetch answered 404;
+any other failure is retried after 15 and 30 seconds, printing
+`manifest sources: attempt <n> of 3: pip index versions <name> exited <status>; retrying`,
+and then fails the step with pip's output and
+`manifest sources: pip index versions <name> exited <status> on all 3 attempts, so whether the base branch's sources carry it is unknown: the manifests were NOT audited`.
+An absent name is dropped, printing
+`manifest sources: dropped <name> from the audit of <file> against the base branch's sources, which do not carry it: it is audited only from the sources the pull request names`:
+a package only the pull request's own source carries, such as a new private
+package, is not audited against anything else. `pip index versions` leaves out
+yanked releases and files built only for another platform than the runner's, so
+a name whose only releases are yanked, or whose only files are for other
+platforms, also reads as absent and is dropped. pip's output prints with each
+character outside `A-Z a-z 0-9 @ / . _ ~ + -` and the space as `?`.
+
+**The extra audits.** For each file with kept requirements, a file under
+`$RUNNER_TEMP` holds its base options and then those requirements, and the
+install step audits it with
+`pip-audit --progress-spinner off <audit-options> --requirement <file> <ignore-vulns>`,
+printing `auditing <file> against the base branch's sources`, retried and
+classified as every other audit. `--require-hashes`, `--disable-pip` and
+`--no-deps` are left out of `<audit-options>` there: the derived file carries no
+hashes and has to be resolved, which those options forbid. These audits run
+right after the install and before every other audit, because a pip-audit run
+on a source the pull request names can run that source's build code. When
+pip-audit's own manifest has a new line, today's install from it could install
+a pip-audit the pull request chose, so a virtual environment under
+`$RUNNER_TEMP` is created first, pip-audit is installed into it from that
+manifest's derived file (with `--only-binary=:all:` when `only-binary` is
+`'true'`, without `--require-hashes`, retried as `install-retry` says), and the
+extra audits use it; the install and audits below then run as before.
+
+A version the base's sources do not serve (a `.post1` rebuild, say) fails that
+audit's resolution, which is reported as a finding. So a pull request whose new
+source line serves a name the base's sources already carry is audited against
+those sources, and fails when they do not serve that version or it has an
+advisory: a find-links rebuild of a known package can now fail the audit. That
+is the one way this check changes a manifest that works under `v1.0.0`. A
+manifest whose source lines are unchanged is audited exactly as before, and so
+is every run that is not a `pull_request` or `merge_group` event: those read
+nothing and audit nothing extra.
+
+**What stays trusted.** A source line already on the base branch, on every
+later run; the files and directories an unchanged source line names, which are
+read from the pull request's tree, so a wheel swapped under an unchanged
+`--find-links` directory or behind an unchanged path line is used as it is; and
+every run that is not a pull request or merge group event.
 
 ## Retries
 
