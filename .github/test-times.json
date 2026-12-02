@@ -12,7 +12,8 @@
         0.71
       ],
       "tests/test_action_javascript.py": [
-        9.1
+        9.1,
+        19.28
       ],
       "tests/test_action_retry.py": [
         11.3,
@@ -63,7 +64,8 @@
         4.5
       ],
       "tests/test_action_javascript.py": [
-        23.7
+        23.7,
+        16.45
       ],
       "tests/test_action_retry.py": [
         20.73,
@@ -80,7 +82,8 @@
         10.24
       ],
       "tests/test_action_javascript.py": [
-        50.54
+        50.54,
+        78.27
       ],
       "tests/test_action_retry.py": [
         55.22,
@@ -97,7 +100,8 @@
         6.51
       ],
       "tests/test_action_javascript.py": [
-        81.63
+        81.63,
+        56.31
       ],
       "tests/test_action_retry.py": [
         75.05,
