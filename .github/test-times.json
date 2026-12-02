@@ -30,7 +30,8 @@
         1.63
       ],
       "tests/test_action_javascript.py": [
-        8.24
+        8.24,
+        30.66
       ],
       "tests/test_action_retry.py": [
         12.12,
