@@ -404,23 +404,8 @@ def _run_action(tmp_path, files=(), audit_plan=(), pip_plan=(INSTALLED,), js_pla
     return run
 
 
-def _run_audit_step(tmp_path, plan, manifests=(), **inputs):
-    """pr-gate's harness shape: the run, its pip-audit calls and its sleeps."""
-    run = _run_action(tmp_path, manifests, plan, **inputs)
-    return run, [' '.join(argv) for argv in run.audits], [str(s) for s in run.sleeps]
-
-
 def _requirements(argv):
     return [argv[index + 1] for index, token in enumerate(argv) if token == '--requirement']
-
-
-def _audited_manifests(calls):
-    audited = []
-    for call in calls:
-        requirements = _requirements(call.split())
-        assert len(requirements) == 1, calls
-        audited.append(requirements[0])
-    return audited
 
 
 def _audited(run):
