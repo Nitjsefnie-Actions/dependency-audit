@@ -10,6 +10,7 @@ WORKSPACE_GET = 'npm config get workspace --workspaces=null'
 WORKSPACE_UNSET = (0, '\n', '')
 PNPM = 'pnpm audit --json'
 PIP_STEP = 'Install pip-audit and audit the manifests'
+SOURCES_STEP = "Compare the manifests' package sources with the base branch"
 AUDIT_STEP = 'Audit the JavaScript lockfile'
 JS_STEPS = ('Set up Node', 'Install pnpm', AUDIT_STEP)
 REGISTRY = 'https://registry.npmjs.org/'
@@ -149,8 +150,8 @@ def test_each_listed_ecosystem_selects_exactly_its_steps(tmp_path, ecosystems, p
                       ecosystems=ecosystems)
     assert run.returncode == 0, run.stdout + run.stderr
     assert run.outcomes == {'Validate the inputs': 'success', 'Set up Python': python,
-                            PIP_STEP: python, 'Set up Node': node, 'Install pnpm': pnpm,
-                            AUDIT_STEP: node}
+                            SOURCES_STEP: python, PIP_STEP: python, 'Set up Node': node,
+                            'Install pnpm': pnpm, AUDIT_STEP: node}
     audits = ([f'pnpm: {PNPM[5:]}'] if pnpm == 'success'
               else [f'npm: {NPM[4:]}'] if node == 'success' else [])
     assert [line for line in calls(run) if ': audit ' in line] == audits
@@ -189,14 +190,14 @@ def test_the_npm_audit_runs_whatever_the_python_audit_did(tmp_path, python_fails
     assert run.outcomes[AUDIT_STEP] == ('failure' if npm_fails else 'success')
     assert calls(run) == [f'npm: {WORKSPACE_GET[4:]}', f'npm: {NPM[4:]}']
     assert (run.returncode != 0) == (python_fails or npm_fails)
-    assert run.failed_step == (2 if python_fails else 5 if npm_fails else None)
+    assert run.failed_step == (3 if python_fails else 6 if npm_fails else None)
 
 
 def test_a_failed_python_audit_still_runs_the_pnpm_audit(tmp_path):
     plans = {'corepack': INSTALLED, 'pnpm': [VERSION, CONFIG, (0, pnpm_report(), '')]}
     run = _run_action(tmp_path, ('requirements.txt',), ['1|Found 1 vulnerability'],
                       js_plans=plans, ecosystems='python pnpm')
-    assert (run.returncode, run.failed_step) == (1, 2)
+    assert (run.returncode, run.failed_step) == (1, 3)
     assert [run.outcomes[step] for step in JS_STEPS] == ['success'] * 3
 
 
@@ -213,7 +214,7 @@ def test_a_failed_node_setup_runs_no_javascript_step(tmp_path, ecosystems):
     plans = {'npm': [(0, npm_report(), '')], 'corepack': INSTALLED,
              'pnpm': [VERSION, (0, pnpm_report(), '')]}
     run = _run_action(tmp_path, js_plans=plans, failing_uses=('node',), ecosystems=ecosystems)
-    assert (run.returncode, run.failed_step) == (1, 3)
+    assert (run.returncode, run.failed_step) == (1, 4)
     assert [run.outcomes[step] for step in JS_STEPS] == ['failure', 'skipped', 'skipped']
     assert calls(run) == []
 
@@ -222,7 +223,7 @@ def test_a_failed_node_setup_runs_no_javascript_step(tmp_path, ecosystems):
 
 def test_corepack_retries_twice_ten_seconds_apart_then_stops_before_pnpm(tmp_path):
     run = run_pnpm(tmp_path, corepack=[(0, '', '')] + [(1, '', 'Internal Error: down\n')] * 3)
-    assert (run.returncode, run.failed_step) == (1, 4)
+    assert (run.returncode, run.failed_step) == (1, 5)
     assert calls(run) == ['corepack: enable'] + ['corepack: install --global pnpm@12.23.0'] * 3
     assert run.sleeps == [10, 10]
     assert run.stdout.splitlines() == [
@@ -247,7 +248,7 @@ def test_pnpm_version_output_is_filtered_and_its_failure_stops_the_job(tmp_path)
     # pnpm 12.23.0 writes its refusal, quoting package.json, to stderr.
     refusal = f'ERR_PNPM_BAD_PM_VERSION {HOSTILE}\n'
     run = run_pnpm(tmp_path, version=(1, '::warning::out\n', refusal))
-    assert (run.returncode, run.failed_step, run.stderr) == (1, 4, '')
+    assert (run.returncode, run.failed_step, run.stderr) == (1, 5, '')
     assert run.stdout.splitlines() == ['??warning??out', 'ERR_PNPM_BAD_PM_VERSION x??error??y?0Az',
                                        'w? v']
     assert run.outcomes[AUDIT_STEP] == 'skipped'
@@ -293,7 +294,7 @@ def test_the_audit_reads_a_copy_of_the_lockfile_and_no_workspace_config(
 
 def test_a_failed_pnpm_config_read_stops_the_job_before_the_audit(tmp_path):
     run = run_pnpm(tmp_path, config=(1, '', f'ERR_PNPM_X {HOSTILE}\n'))
-    assert (run.returncode, run.failed_step) == (1, 5)
+    assert (run.returncode, run.failed_step) == (1, 6)
     assert run.stdout.splitlines() == [
         '12.23.0', 'ERR_PNPM_X x??error??y?0Az', 'w? v',
         "pnpm config get audit exited 1: pnpm could not read the workspace's audit settings"
@@ -303,7 +304,7 @@ def test_a_failed_pnpm_config_read_stops_the_job_before_the_audit(tmp_path):
 def test_an_npm_workspace_setting_stops_the_job_before_the_audit(tmp_path):
     refusal = (1, '', 'npm error code ENOWORKSPACES\nnpm error ::error::x%0A\n')
     run = run_npm(tmp_path, workspace=refusal)
-    assert (run.returncode, run.failed_step) == (1, 5)
+    assert (run.returncode, run.failed_step) == (1, 6)
     assert calls(run) == [f'npm: {WORKSPACE_GET[4:]}']
     assert run.stdout.splitlines() == [
         'npm error code ENOWORKSPACES', 'npm error ??error??x?0A',

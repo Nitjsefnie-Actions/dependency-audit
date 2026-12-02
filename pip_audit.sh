@@ -102,28 +102,15 @@ fi
 if [ "$DEPENDENCY_AUDIT_ONLY_BINARY" = true ]; then
   install+=(--only-binary=:all:)
 fi
-run_pip "${install[@]}" "${pip_retry[@]}" -r "$DEPENDENCY_AUDIT_PIP_AUDIT_REQUIREMENTS"
-
-wheels=$RUNNER_TEMP/dependency-audit-wheels
-wheel_manifests=()
-if [ -n "$DEPENDENCY_AUDIT_SDIST_WHEELS" ]; then
-  for pattern in "${wheel_patterns[@]}"; do
-    for match in $pattern; do
-      wheel_manifests+=("$match")
-    done
-  done
-  wheel_names=$(awk '/^[A-Za-z0-9]/ { sub(/[^A-Za-z0-9._-].*$/, ""); printf "%s%s", sep, $0; sep = "," }' \
-    "$DEPENDENCY_AUDIT_SDIST_WHEELS")
-  run_pip python -m pip wheel --require-hashes --only-binary=:all: "--no-binary=$wheel_names" \
-    "${pip_retry[@]}" -r "$DEPENDENCY_AUDIT_SDIST_WHEELS" -w "$wheels"
-fi
 
 out=$RUNNER_TEMP/dependency-audit.out
 with_wheels=0
+auditor=pip-audit
+call_options=("${audit_options[@]}")
 # One pip-audit invocation, its output appended to $out. Under window,
 # an attempt still running 45 seconds after it began is killed.
 pip_audit() {
-  call=(pip-audit --progress-spinner off "${audit_options[@]}" "$@" "${ignore_args[@]}")
+  call=("$auditor" --progress-spinner off "${call_options[@]}" "$@" "${ignore_args[@]}")
   if [ "$with_wheels" -eq 1 ]; then
     call=(env "PIP_FIND_LINKS=$wheels" "PIP_ONLY_BINARY=$wheel_names" "${call[@]}")
   fi
@@ -235,6 +222,73 @@ audit() {
   cat "$out" >&2
   exit 1
 }
+
+# The extra audits manifest_sources.py planned: requirements behind a package
+# source line the pull request adds, against the base branch's own sources.
+# They run before any audit of a pull-request-named source, whose build code
+# could change what a later audit sees. The derived files carry no hashes and
+# must be resolved, so the three options that need the original file stay off.
+sources=$RUNNER_TEMP/dependency-audit-sources
+base_files=()
+base_labels=()
+if [ -f "$sources/audits.txt" ]; then
+  while IFS=$'\t' read -r file label; do
+    base_files+=("$file")
+    base_labels+=("$label")
+  done < "$sources/audits.txt"
+fi
+audit_against_base() {
+  auditor=$1
+  call_options=()
+  for option in "${audit_options[@]}"; do
+    case $option in
+      --require-hashes | --disable-pip | --no-deps) ;;
+      *) call_options+=("$option") ;;
+    esac
+  done
+  index=0
+  while [ "$index" -lt "${#base_files[@]}" ]; do
+    echo "auditing ${base_labels[$index]} against the base branch's sources"
+    audit "${base_labels[$index]} against the base branch's sources" pip_audit --requirement "${base_files[$index]}"
+    index=$(( index + 1 ))
+  done
+  auditor=pip-audit
+  call_options=("${audit_options[@]}")
+}
+# A new source line in pip-audit's own manifest could install a fake pip-audit,
+# so the extra audits then use one installed from the base branch's sources.
+if [ -f "$sources/pip-audit.txt" ]; then
+  venv=$RUNNER_TEMP/dependency-audit-venv
+  python -m venv "$venv"
+  venv_bin=$venv/bin
+  if [ -d "$venv/Scripts" ]; then
+    venv_bin=$venv/Scripts
+  fi
+  venv_install=("$venv_bin/python" -m pip install)
+  if [ "$DEPENDENCY_AUDIT_ONLY_BINARY" = true ]; then
+    venv_install+=(--only-binary=:all:)
+  fi
+  run_pip "${venv_install[@]}" "${pip_retry[@]}" -r "$(cat "$sources/pip-audit.txt")"
+  audit_against_base "$venv_bin/pip-audit"
+fi
+run_pip "${install[@]}" "${pip_retry[@]}" -r "$DEPENDENCY_AUDIT_PIP_AUDIT_REQUIREMENTS"
+if [ ! -f "$sources/pip-audit.txt" ]; then
+  audit_against_base pip-audit
+fi
+
+wheels=$RUNNER_TEMP/dependency-audit-wheels
+wheel_manifests=()
+if [ -n "$DEPENDENCY_AUDIT_SDIST_WHEELS" ]; then
+  for pattern in "${wheel_patterns[@]}"; do
+    for match in $pattern; do
+      wheel_manifests+=("$match")
+    done
+  done
+  wheel_names=$(awk '/^[A-Za-z0-9]/ { sub(/[^A-Za-z0-9._-].*$/, ""); printf "%s%s", sep, $0; sep = "," }' \
+    "$DEPENDENCY_AUDIT_SDIST_WHEELS")
+  run_pip python -m pip wheel --require-hashes --only-binary=:all: "--no-binary=$wheel_names" \
+    "${pip_retry[@]}" -r "$DEPENDENCY_AUDIT_SDIST_WHEELS" -w "$wheels"
+fi
 
 if [ "$DEPENDENCY_AUDIT_PROJECT" = true ]; then
   echo "auditing the project (pyproject.toml)"
