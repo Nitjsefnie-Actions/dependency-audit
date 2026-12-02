@@ -179,8 +179,8 @@ runs:
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: ${{ inputs.python-version }}
-    # The only step holding the job token, and it installs and builds nothing:
-    # every later step runs package code the pull request may choose.
+    # The only step holding the job token. It installs and builds nothing, and runs python
+    # with -I, so no module in the workspace loads; every later step runs PR-chosen code.
     - name: Compare the manifests' package sources with the base branch
       id: sources
       if: steps.validate.outputs.python == 'true'
@@ -195,6 +195,7 @@ runs:
         DEPENDENCY_AUDIT_SDIST_WHEELS: ${{ inputs.sdist-wheels }}
         DEPENDENCY_AUDIT_PROJECT: ${{ inputs.project }}
         DEPENDENCY_AUDIT_PYPROJECT_EXTRAS: ${{ inputs.pyproject-extras }}
+        DEPENDENCY_AUDIT_AUDIT_OPTIONS: ${{ inputs.audit-options }}
       # manifest_sources.py exits 75 for an attempt worth retrying.
       run: |
         sources=(python -I "$DEPENDENCY_AUDIT_ACTION_PATH/manifest_sources.py")
@@ -239,7 +240,7 @@ runs:
           attempt=1
           while :; do
             status=0
-            python -m pip index versions -vv "${arguments[@]}" > "${check%.txt}.out" 2>&1 || status=$?
+            python -I -m pip index versions -vv "${arguments[@]}" > "${check%.txt}.out" 2>&1 || status=$?
             verdict=0
             "${sources[@]}" check "$check" "$status" "$attempt" || verdict=$?
             if [ "$verdict" -ne 75 ]; then

@@ -259,12 +259,12 @@ audit_against_base() {
 # so the extra audits then use one installed from the base branch's sources.
 if [ -f "$sources/pip-audit.txt" ]; then
   venv=$RUNNER_TEMP/dependency-audit-venv
-  python -m venv "$venv"
+  python -I -m venv "$venv"
   venv_bin=$venv/bin
   if [ -d "$venv/Scripts" ]; then
     venv_bin=$venv/Scripts
   fi
-  venv_install=("$venv_bin/python" -m pip install)
+  venv_install=("$venv_bin/python" -I -m pip install)
   if [ "$DEPENDENCY_AUDIT_ONLY_BINARY" = true ]; then
     venv_install+=(--only-binary=:all:)
   fi

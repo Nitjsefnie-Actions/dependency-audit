@@ -72,15 +72,21 @@ case ${0##*/} in
     exit "$(cat "$JS_PLANS/$tool-$call.status")"
     ;;
   python)
-    if [ "$1" = -I ]; then
+    if [ "$1" = -I ] && [ "$2" != -m ]; then
       exec "$REAL_PYTHON" "$@"
     fi
+    isolated=
+    if [ "$1" = -I ]; then
+      isolated=-I
+      shift
+    fi
+    # Without -I, -m imports the module from the working directory first, as python does.
+    "$REAL_PYTHON" $isolated -c "import $2"
     case "$1 $2 $3" in
       '-m pip install' | '-m pip wheel' | '-m pip index') ;;
       "-m venv $3")
         mkdir -p "$3/bin"
         cp "$0" "$3/bin/python"
-        cp "$0" "$3/bin/pip-audit"
         printf '%s\n' "python: $*" >> "$SEQUENCE_LOG"
         exit 0
         ;;
@@ -89,6 +95,11 @@ case ${0##*/} in
         exit 97
         ;;
     esac
+    # A venv has pip-audit only once an install's requirements name it.
+    if [[ $0 == */dependency-audit-venv/* && $3 == install ]] \
+        && grep -qi '^pip-audit' "${@: -1}"; then
+      cp "$0" "${0%/*}/pip-audit"
+    fi
     tool=PIP
     ;;
   pip-audit)
@@ -309,6 +320,7 @@ def _run_action(tmp_path, files=(), audit_plan=(), pip_plan=(INSTALLED,), js_pla
     the ids of uses: steps that fail when they run. ``event`` is the payload
     (a push by default), and ``base_files`` the tree of o/r at main, served
     from a file:// API root holding nothing else unless ``api`` replaces it.
+    A ``base_files`` text of ``-> target`` is a symlink member.
     ``inputs`` are action inputs by their Python names; the rest keep their
     action.yml defaults.
     """
@@ -340,10 +352,16 @@ def _run_action(tmp_path, files=(), audit_plan=(), pip_plan=(INSTALLED,), js_pla
     if base_files is not None:
         (tmp_path / 'base').mkdir()
         for name, text in base_files.items():
-            _write(tmp_path / 'base' / name, text)
+            if not text.startswith('-> '):
+                _write(tmp_path / 'base' / name, text)
         (tmp_path / 'api/repos/o/r/tarball').mkdir(parents=True)
         with tarfile.open(tmp_path / 'api/repos/o/r/tarball/main', 'w:gz') as archive:
             archive.add(tmp_path / 'base', arcname='o-r-0123abc')  # GitHub's one top directory
+            for name, text in base_files.items():  # '-> target' is a symlink member
+                if text.startswith('-> '):
+                    link = tarfile.TarInfo(f'o-r-0123abc/{name}')
+                    link.type, link.linkname = tarfile.SYMTYPE, text[3:]
+                    archive.addfile(link)
     logs = {name: tmp_path / f'{name}.log'
             for name in ('audit', 'audit-env', 'js-env', 'pip', 'sequence', 'sleep', 'timeout')}
 
