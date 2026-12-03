@@ -120,8 +120,7 @@ CLASS_ROWS = [
 
 @pytest.mark.parametrize('retry_on, output, outcome', CLASS_ROWS)
 def test_each_retry_class_sorts_each_failure(tmp_path, retry_on, output, outcome):
-    run = _run_action(tmp_path, ('requirements.txt',), [f'1|{output}', CLEAN],
-                      retry_on=retry_on)
+    run = _run_action(tmp_path, ('requirements.txt',), [f'1|{output}', CLEAN], retry_on=retry_on)
     if outcome == RETRY:
         assert run.returncode == 0, run.stderr
         assert (len(run.audits), run.sleeps) == (2, [15])

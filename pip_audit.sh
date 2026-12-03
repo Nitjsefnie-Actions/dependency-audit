@@ -95,7 +95,8 @@ run_pip() {
     pause=$(( pause * 2 ))
   done
 }
-install=(python -m pip install)
+# -I: a pip/ package committed to the workspace cannot stand in for pip.
+install=(python -I -m pip install)
 if [ "$DEPENDENCY_AUDIT_REQUIRE_HASHES" = true ]; then
   install+=(--require-hashes)
 fi
@@ -286,7 +287,7 @@ if [ -n "$DEPENDENCY_AUDIT_SDIST_WHEELS" ]; then
   done
   wheel_names=$(awk '/^[A-Za-z0-9]/ { sub(/[^A-Za-z0-9._-].*$/, ""); printf "%s%s", sep, $0; sep = "," }' \
     "$DEPENDENCY_AUDIT_SDIST_WHEELS")
-  run_pip python -m pip wheel --require-hashes --only-binary=:all: "--no-binary=$wheel_names" \
+  run_pip python -I -m pip wheel --require-hashes --only-binary=:all: "--no-binary=$wheel_names" \
     "${pip_retry[@]}" -r "$DEPENDENCY_AUDIT_SDIST_WHEELS" -w "$wheels"
 fi
 
