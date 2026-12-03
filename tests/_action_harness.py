@@ -115,6 +115,7 @@ case ${0##*/} in
     done
     printf 'PIP_FIND_LINKS=%s PIP_ONLY_BINARY=%s\n' \
       "${PIP_FIND_LINKS-unset}" "${PIP_ONLY_BINARY-unset}" >> "$PIP_AUDIT_ENV_LOG"
+    "$REAL_PYTHON" -c 'import pip'  # pip-audit's own python -m pip child, from here
     tool=PIP_AUDIT
     ;;
   *)
@@ -330,7 +331,8 @@ def _run_action(tmp_path, files=(), audit_plan=(), pip_plan=(INSTALLED,), js_pla
     workspace.mkdir()
     if not isinstance(files, dict):
         files = {name: f'# stand-in for {name}\n' for name in files}
-    for name, text in files.items():
+    # A pip/ in every workspace fails any pip started from it unisolated, as a PR's would.
+    for name, text in {**files, 'pip/__init__.py': 'raise SystemExit(5)\n'}.items():
         _write(workspace / name, text)
     stubs = tmp_path / 'stubs'
     plans = tmp_path / 'js-plans'
@@ -389,8 +391,7 @@ def _run_action(tmp_path, files=(), audit_plan=(), pip_plan=(INSTALLED,), js_pla
         PIP_PLAN=str(tmp_path / 'pip-plan.txt'),
         PIP_COUNT=str(tmp_path / 'pip.count'),
         PIP_LOG=str(logs['pip']),
-        JS_PLANS=str(plans),
-        JS_ENV_LOG=str(logs['js-env']),
+        JS_PLANS=str(plans), JS_ENV_LOG=str(logs['js-env']),
         SEQUENCE_LOG=str(logs['sequence']),
         SLEEP_LOG=str(logs['sleep']),
         TIMEOUT_LOG=str(logs['timeout']))

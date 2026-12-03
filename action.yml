@@ -275,6 +275,9 @@ runs:
         DEPENDENCY_AUDIT_SDIST_WHEELS: ${{ inputs.sdist-wheels }}
         DEPENDENCY_AUDIT_SDIST_WHEELS_FOR: ${{ inputs.sdist-wheels-for }}
         DEPENDENCY_AUDIT_IGNORE_VULNS: ${{ inputs.ignore-vulns }}
+        # pip-audit starts its own `python -m pip` here; from Python 3.11 this keeps a
+        # pip/ package committed to the workspace from standing in for pip.
+        PYTHONSAFEPATH: '1'
       run: . "$DEPENDENCY_AUDIT_ACTION_PATH/pip_audit.sh"
     # The JavaScript steps run after a failed Python audit too, so neither
     # ecosystem's finding hides the other's; the action still fails.
