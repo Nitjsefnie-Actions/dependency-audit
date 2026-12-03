@@ -215,6 +215,15 @@ def test_a_dangling_escaping_or_cyclic_base_symlink_reads_as_absent(tmp_path, li
     assert run.returncode == 0 and run.audits == [EXTRA + [derived(run)[0]], TODAY]
 
 
+def test_an_absolute_include_reads_as_absent_on_the_base(tmp_path):
+    outside = tmp_path / 'outside.txt'  # the base tree holds a same-named copy, not this file
+    outside.write_text(f'-f w\n{PIN}', encoding='utf-8')
+    line, copy = f'-r {outside.as_posix()}\n', outside.as_posix().lstrip('/')
+    run = run_pr(tmp_path, line, {**PIP_AUDIT, 'requirements.txt': line, copy: f'-f w\n{PIN}'},
+                 [CLEAN] * 2)
+    assert run.returncode == 0 and run.audits == [EXTRA + [derived(run)[0]], TODAY]
+
+
 # No status (no server) and 429 or 5xx are retried, no API URL is not; any base still
 # unread makes every source line new, so it is audited, and that alone fails nothing.
 @pytest.mark.parametrize('status, sleeps', [(302, []), (None, [15, 30]), (0, []), (503, [15, 30]),
