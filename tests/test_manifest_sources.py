@@ -215,12 +215,15 @@ def test_a_dangling_escaping_or_cyclic_base_symlink_reads_as_absent(tmp_path, li
     assert run.returncode == 0 and run.audits == [EXTRA + [derived(run)[0]], TODAY]
 
 
-def test_an_absolute_include_reads_as_absent_on_the_base(tmp_path):
-    outside = tmp_path / 'outside.txt'  # the base tree holds a same-named copy, not this file
-    outside.write_text(f'-f w\n{PIN}', encoding='utf-8')
-    line, copy = f'-r {outside.as_posix()}\n', outside.as_posix().lstrip('/')
-    run = run_pr(tmp_path, line, {**PIP_AUDIT, 'requirements.txt': line, copy: f'-f w\n{PIN}'},
-                 [CLEAN] * 2)
+# The base holds the include's name as a member linked to base.txt, which has its lines; a
+# drive-letter name is relative on POSIX, so the drive-letter refusal runs on every platform.
+@pytest.mark.parametrize('drive', [False, True])
+def test_an_absolute_include_reads_as_absent_on_the_base(tmp_path, drive):
+    path = 'C:/x/outside.txt' if drive and os.name != 'nt' else (tmp_path / 'o.txt').as_posix()
+    member, line = path.lstrip('/'), f'-r {path}\n'
+    base = {**PIP_AUDIT, 'requirements.txt': line, 'base.txt': f'-f w\n{PIN}',
+            member: '-> ' + '../' * member.count('/') + 'base.txt'}
+    run = run_pr(tmp_path, {'requirements.txt': line, path: f'-f w\n{PIN}'}, base, [CLEAN] * 2)
     assert run.returncode == 0 and run.audits == [EXTRA + [derived(run)[0]], TODAY]
 
 
