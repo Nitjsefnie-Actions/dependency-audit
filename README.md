@@ -128,7 +128,7 @@ step: `input ecosystems must be one of: python npm pnpm (got '<value>')`.
 ## The install
 
 pip-audit is installed with
-`python -m pip install [--require-hashes] [--only-binary=:all:] -r <pip-audit-requirements>`,
+`python -I -m pip install [--require-hashes] [--only-binary=:all:] -r <pip-audit-requirements>`,
 from a manifest in the consumer's repository rather than an inline pin:
 Dependabot's pip ecosystem reads manifest files, never a `run:` block, so an
 inline pin could only go stale unnoticed.
@@ -152,7 +152,7 @@ keeps no pip cache, which would change only the speed.
 - `none`: install once.
 
 The `sdist-wheels` build,
-`python -m pip wheel --require-hashes --only-binary=:all: --no-binary=<names> -r <sdist-wheels> -w <dir>`,
+`python -I -m pip wheel --require-hashes --only-binary=:all: --no-binary=<names> -r <sdist-wheels> -w <dir>`,
 takes the same form. `<names>` are the packages the manifest pins, and
 `<dir>` is a directory under `$RUNNER_TEMP`.
 
