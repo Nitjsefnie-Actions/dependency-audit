@@ -6,12 +6,14 @@
         5.51,
         4.06,
         2.43,
-        22.86
+        22.86,
+        36.29
       ],
       "tests/test_action_install.py": [
         1.77,
         0.71,
-        5.79
+        5.79,
+        12.97
       ],
       "tests/test_action_javascript.py": [
         9.1,
@@ -22,7 +24,8 @@
         11.3,
         5.51,
         4.02,
-        61.92
+        61.92,
+        87.09
       ],
       "tests/test_manifest_sources.py": [
         92.2
@@ -49,7 +52,8 @@
         59.81
       ],
       "tests/test_manifest_sources.py": [
-        86.91
+        86.91,
+        118.49
       ]
     },
     "macos-latest / Python 3.14": {
@@ -78,12 +82,14 @@
       "tests/test_action_audits.py": [
         8.18,
         10.66,
-        15.82
+        15.82,
+        35.02
       ],
       "tests/test_action_install.py": [
         2.64,
         4.5,
-        8.32
+        8.32,
+        11.06
       ],
       "tests/test_action_javascript.py": [
         23.7,
@@ -102,12 +108,14 @@
       "tests/test_action_audits.py": [
         25.73,
         18.3,
-        45.15
+        45.15,
+        85.34
       ],
       "tests/test_action_install.py": [
         7.79,
         10.24,
-        19.78
+        19.78,
+        30.17
       ],
       "tests/test_action_javascript.py": [
         50.54,
@@ -117,33 +125,40 @@
       "tests/test_action_retry.py": [
         55.22,
         75.96,
-        111.52
+        111.52,
+        208.67
       ],
       "tests/test_manifest_sources.py": [
-        241.92
+        241.92,
+        171.68
       ]
     },
     "windows-latest / Python 3.15": {
       "tests/test_action_audits.py": [
         42.15,
-        21.95
+        21.95,
+        90.28
       ],
       "tests/test_action_install.py": [
         11.06,
         6.51,
-        21.86
+        21.86,
+        32.75
       ],
       "tests/test_action_javascript.py": [
         81.63,
-        56.31
+        56.31,
+        125.02
       ],
       "tests/test_action_retry.py": [
         75.05,
         54.49,
-        105.78
+        105.78,
+        228.32
       ],
       "tests/test_manifest_sources.py": [
-        135.9
+        135.9,
+        269.4
       ]
     }
   }
