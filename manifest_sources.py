@@ -272,7 +272,9 @@ def base_reader(repository, ref, archive_path):
         raise FetchError(f'no HTTP status, {type(error).__name__}', True) from error
 
     def read(path):
-        """Bytes through in-tree symlinks, as git checks them out; out of the tree, None."""
+        """Bytes through in-tree symlinks, as git checks them out; else None."""
+        if re.match(r'/|[A-Za-z]:', path):  # outside the tree
+            return None
         parts, resolved, hops = path.split('/'), '', 0
         while parts:
             resolved = posixpath.join(resolved, parts.pop(0))
