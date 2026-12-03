@@ -300,7 +300,11 @@ a package only the pull request's own source carries, such as a new private
 package, is not audited against anything else. `pip index versions` leaves out
 yanked releases and files built only for another platform than the runner's, so
 a name whose only releases are yanked, or whose only files are for other
-platforms, also reads as absent and is dropped. pip's output prints with each
+platforms, also reads as absent and is dropped. The other way round, pip lists
+no location for a local find-links directory under `--no-index`, and a remote
+find-links page that lacks the name answers 200, not 404, so under base sources
+made only of those no name reads as absent: a package they lack, a new private
+one included, fails the step instead of being dropped. pip's output prints with each
 character outside `A-Z a-z 0-9 @ / . _ ~ + -` and the space as `?`.
 
 **The extra audits.** For each file with kept requirements, a file under
