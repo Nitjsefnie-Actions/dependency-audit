@@ -331,7 +331,6 @@ def _run_action(tmp_path, files=(), audit_plan=(), pip_plan=(INSTALLED,), js_pla
     workspace.mkdir()
     if not isinstance(files, dict):
         files = {name: f'# stand-in for {name}\n' for name in files}
-    # A pip/ in every workspace fails any pip started from it unisolated, as a PR's would.
     for name, text in {**files, 'pip/__init__.py': 'raise SystemExit(5)\n'}.items():
         _write(workspace / name, text)
     stubs = tmp_path / 'stubs'
