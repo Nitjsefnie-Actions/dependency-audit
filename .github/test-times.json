@@ -59,7 +59,8 @@
     "macos-latest / Python 3.14": {
       "tests/test_action_audits.py": [
         8.16,
-        28.59
+        28.59,
+        40.53
       ],
       "tests/test_action_install.py": [
         4.12,
@@ -75,7 +76,8 @@
         65.4
       ],
       "tests/test_manifest_sources.py": [
-        189.66
+        189.66,
+        253.54
       ]
     },
     "macos-latest / Python 3.15": {
@@ -93,7 +95,8 @@
       ],
       "tests/test_action_javascript.py": [
         23.7,
-        16.45
+        16.45,
+        30.0
       ],
       "tests/test_action_retry.py": [
         20.73,
@@ -115,7 +118,8 @@
         7.79,
         10.24,
         19.78,
-        30.17
+        30.17,
+        40.65
       ],
       "tests/test_action_javascript.py": [
         50.54,
@@ -130,7 +134,8 @@
       ],
       "tests/test_manifest_sources.py": [
         241.92,
-        171.68
+        171.68,
+        314.97
       ]
     },
     "windows-latest / Python 3.15": {
