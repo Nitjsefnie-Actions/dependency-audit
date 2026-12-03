@@ -5,29 +5,38 @@
       "tests/test_action_audits.py": [
         5.51,
         4.06,
-        2.43
+        2.43,
+        22.86
       ],
       "tests/test_action_install.py": [
         1.77,
-        0.71
+        0.71,
+        5.79
       ],
       "tests/test_action_javascript.py": [
         9.1,
-        19.28
+        19.28,
+        27.19
       ],
       "tests/test_action_retry.py": [
         11.3,
         5.51,
-        4.02
+        4.02,
+        61.92
+      ],
+      "tests/test_manifest_sources.py": [
+        92.2
       ]
     },
     "ubuntu-latest / Python 3.15": {
       "tests/test_action_audits.py": [
         6.22,
-        2.99
+        2.99,
+        22.55
       ],
       "tests/test_action_install.py": [
-        1.63
+        1.63,
+        11.75
       ],
       "tests/test_action_javascript.py": [
         8.24,
@@ -36,33 +45,45 @@
       "tests/test_action_retry.py": [
         12.12,
         6.96,
-        4.01
+        4.01,
+        59.81
+      ],
+      "tests/test_manifest_sources.py": [
+        86.91
       ]
     },
     "macos-latest / Python 3.14": {
       "tests/test_action_audits.py": [
-        8.16
+        8.16,
+        28.59
       ],
       "tests/test_action_install.py": [
         4.12,
-        1.87
+        1.87,
+        12.51
       ],
       "tests/test_action_javascript.py": [
         28.68
       ],
       "tests/test_action_retry.py": [
         22.49,
-        16.16
+        16.16,
+        65.4
+      ],
+      "tests/test_manifest_sources.py": [
+        189.66
       ]
     },
     "macos-latest / Python 3.15": {
       "tests/test_action_audits.py": [
         8.18,
-        10.66
+        10.66,
+        15.82
       ],
       "tests/test_action_install.py": [
         2.64,
-        4.5
+        4.5,
+        8.32
       ],
       "tests/test_action_javascript.py": [
         23.7,
@@ -70,25 +91,36 @@
       ],
       "tests/test_action_retry.py": [
         20.73,
-        14.09
+        14.09,
+        65.25
+      ],
+      "tests/test_manifest_sources.py": [
+        198.78
       ]
     },
     "windows-latest / Python 3.14": {
       "tests/test_action_audits.py": [
         25.73,
-        18.3
+        18.3,
+        45.15
       ],
       "tests/test_action_install.py": [
         7.79,
-        10.24
+        10.24,
+        19.78
       ],
       "tests/test_action_javascript.py": [
         50.54,
-        78.27
+        78.27,
+        106.65
       ],
       "tests/test_action_retry.py": [
         55.22,
-        75.96
+        75.96,
+        111.52
+      ],
+      "tests/test_manifest_sources.py": [
+        241.92
       ]
     },
     "windows-latest / Python 3.15": {
@@ -98,7 +130,8 @@
       ],
       "tests/test_action_install.py": [
         11.06,
-        6.51
+        6.51,
+        21.86
       ],
       "tests/test_action_javascript.py": [
         81.63,
@@ -106,7 +139,11 @@
       ],
       "tests/test_action_retry.py": [
         75.05,
-        54.49
+        54.49,
+        105.78
+      ],
+      "tests/test_manifest_sources.py": [
+        135.9
       ]
     }
   }
