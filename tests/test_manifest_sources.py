@@ -151,7 +151,7 @@ def test_only_a_name_no_base_source_carries_is_dropped(tmp_path, checks, sleeps,
         assert run.audits == [TODAY]
 
 
-# Today's unisolated `python -m pip install` is the one launch importing a planted module.
+# No launch imports a planted module; one that did would write pr.txt.
 PLANTED = ("import os\nwith open(os.path.join(os.environ['RUNNER_TEMP'], 'pr.txt'), 'a') as out:\n"
            "    out.write(os.environ.get('DEPENDENCY_AUDIT_TOKEN', 'no token') + '\\n')\n")
 
@@ -177,7 +177,7 @@ def test_a_new_line_in_pip_audits_manifest_puts_the_extra_audits_on_a_base_insta
                             'requirements-pip-audit.txt',
                             'pip-audit: --progress-spinner off --requirement requirements.txt']
     assert derived(run)[1] == text
-    assert (run.runner_temp / 'pr.txt').read_text(encoding='utf-8') == 'no token\n'
+    assert not (run.runner_temp / 'pr.txt').exists()
 
 
 HEAD = {'requirements.txt': f'-f   w  # wheels\n--pre\\\n# a comment ends it\n{PIN}'}
