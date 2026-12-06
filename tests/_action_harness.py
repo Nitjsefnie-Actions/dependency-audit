@@ -115,7 +115,8 @@ case ${0##*/} in
     done
     printf 'PIP_FIND_LINKS=%s PIP_ONLY_BINARY=%s\n' \
       "${PIP_FIND_LINKS-unset}" "${PIP_ONLY_BINARY-unset}" >> "$PIP_AUDIT_ENV_LOG"
-    "$REAL_PYTHON" -c 'import pip'  # pip-audit's own python -m pip child, from here
+    "$REAL_PYTHON" -c 'import pip'  # an unisolated child from here, as Python 3.11+ runs it
+    env -u PYTHONSAFEPATH "$REAL_PYTHON" -m pip.__init__  # pip-audit's -m pip on Python 3.10
     tool=PIP_AUDIT
     ;;
   *)
@@ -392,8 +393,7 @@ def _run_action(tmp_path, files=(), audit_plan=(), pip_plan=(INSTALLED,), js_pla
         PIP_LOG=str(logs['pip']),
         JS_PLANS=str(plans), JS_ENV_LOG=str(logs['js-env']),
         SEQUENCE_LOG=str(logs['sequence']),
-        SLEEP_LOG=str(logs['sleep']),
-        TIMEOUT_LOG=str(logs['timeout']))
+        SLEEP_LOG=str(logs['sleep']), TIMEOUT_LOG=str(logs['timeout']))
 
     stdout, stderr, returncode, failed_step = '', '', 0, None
     steps, outcomes = {}, {}
