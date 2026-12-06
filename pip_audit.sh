@@ -103,6 +103,27 @@ fi
 if [ "$DEPENDENCY_AUDIT_ONLY_BINARY" = true ]; then
   install+=(--only-binary=:all:)
 fi
+# Python before 3.11 ignores PYTHONSAFEPATH, so for each python -m pip-audit
+# starts, this drops the workspace python puts first on sys.path.
+safe_path=$RUNNER_TEMP/dependency-audit-safe-path
+mkdir -p "$safe_path"
+cat > "$safe_path/sitecustomize.py" <<'PY'
+import os
+import runpy
+import sys
+
+run_module_as_main = runpy._run_module_as_main
+
+
+def _run_module_as_main(*args, **kwargs):
+    if sys.path and sys.path[0] == os.getcwd():
+        del sys.path[0]
+    return run_module_as_main(*args, **kwargs)
+
+
+runpy._run_module_as_main = _run_module_as_main
+PY
+export PYTHONPATH=$safe_path
 
 out=$RUNNER_TEMP/dependency-audit.out
 with_wheels=0
