@@ -35,7 +35,8 @@
       "tests/test_action_audits.py": [
         6.22,
         2.99,
-        22.55
+        22.55,
+        34.61
       ],
       "tests/test_action_install.py": [
         1.63,
@@ -49,7 +50,8 @@
         12.12,
         6.96,
         4.01,
-        59.81
+        59.81,
+        82.94
       ],
       "tests/test_manifest_sources.py": [
         86.91,
