@@ -54,19 +54,23 @@ jobs:
       # stays read-only.
       security-events: write
       contents: read
+      actions: read
 
     strategy:
       # One entry per language CodeQL analyses here: `python` for the
-      # suites, `actions` for the workflow files
-      # and the composite action.yml. matrix.language feeds the job name,
-      # the init step's `languages:`, and the analyze step's `category:`,
-      # so each entry lands as its own check.
+      # suites, `actions` for the workflow files and the composite
+      # action.yml, `javascript-typescript` for lockfile_audit.mjs.
+      # matrix.language feeds the job name, the init step's `languages:`,
+      # and the analyze step's `category:`, so each entry lands as its own
+      # check.
       fail-fast: false
       matrix:
         include:
           - language: python
             build-mode: none
           - language: actions
+            build-mode: none
+          - language: javascript-typescript
             build-mode: none
 
     steps:

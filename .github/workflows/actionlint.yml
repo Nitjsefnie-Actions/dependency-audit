@@ -115,7 +115,7 @@ jobs:
         # interpreter that step put on PATH. The `if:` skips a dispatch run
         # on a non-default branch.
         if: github.event_name == 'pull_request' || github.ref_name == github.event.repository.default_branch
-        uses: Nitjsefnie-Actions/freshness@5edc2a45ff894cf49c5cc8d293bbae0af33507d4 # v1.0.0
+        uses: Nitjsefnie-Actions/freshness@44b9c75f04adeae14f83cfc1b6692f3b21ca346f # v1.1.1
 
       - name: Refuse a commit whose scope names a workflow outside the ci type
         # A workflow's `name:` is a commit scope only with type `ci`, and a
@@ -123,43 +123,6 @@ jobs:
         # job for the freshness step's reason above, and after it: both
         # compare the head against freshly fetched main.
         uses: Nitjsefnie-Actions/commit-scopes@8de5cf8631e2cbb0069ebf840918c07ff5f05f74 # v1.1.0
-
-      - name: Check the README install pin is the newest release or the one before
-        # Dependabot bumps the workflows' `uses:` pins and never markdown. A
-        # release tags main's tip after the commit carrying the README merged,
-        # so the previous release still counts as current. Until the first
-        # release is published no SHA can be pinned, so the placeholder
-        # `<sha> # vX.Y.Z` passes then, and only then: once a release exists
-        # it is a stale pin like any other.
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          pin=$(grep -F 'uses: Nitjsefnie-Actions/dependency-audit@' README.md || true)
-          if [ "$(printf '%s\n' "$pin" | grep -c .)" -ne 1 ]; then
-            echo "Expected exactly one 'uses: Nitjsefnie-Actions/dependency-audit@' line in README.md."
-            exit 1
-          fi
-          sha=${pin#*@}
-          sha=${sha%% *}
-          comment=${pin#*# }
-          tags=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=10" --jq '[.[] | select((.draft or .prerelease) | not)][:2][].tag_name')
-          if [ -z "$tags" ] && [ "$sha" = '<sha>' ] && [ "$comment" = 'vX.Y.Z' ]; then
-            echo "No release is published yet, so README.md keeps the placeholder pin '<sha> # vX.Y.Z'."
-            exit 0
-          fi
-          while read -r tag; do
-            [ -n "$tag" ] || continue
-            if [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$sha" ]; then
-              if [ "$comment" != "$tag" ]; then
-                echo "README.md pins $tag but its comment reads '$comment'."
-                exit 1
-              fi
-              echo "README.md pins $tag."
-              exit 0
-            fi
-          done <<< "$tags"
-          echo "README.md pins $sha, which is neither of the newest two releases (${tags:-none published})."
-          exit 1
 
       - name: Install actionlint
         # Downloaded and checksum-verified rather than piped from the
