@@ -156,6 +156,14 @@ The `sdist-wheels` build,
 takes the same form. `<names>` are the packages the manifest pins, and
 `<dir>` is a directory under `$RUNNER_TEMP`.
 
+pip-audit runs in the workspace, so a path requirement in a manifest resolves
+against it, and each `python -m pip` it starts runs there too. The step sets
+`PYTHONSAFEPATH=1` and points `PYTHONPATH` at a `sitecustomize.py` under
+`$RUNNER_TEMP` that takes the workspace off the front of `sys.path` before
+such a module runs, so no module committed to the workspace stands in for pip
+or for a module pip imports, on a Python before 3.11 too, which ignores
+`PYTHONSAFEPATH`. A `PYTHONPATH` the job sets does not reach pip-audit.
+
 ## What is audited
 
 In this order, each by its own pip-audit invocation, after any audit against
