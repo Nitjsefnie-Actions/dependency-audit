@@ -7,7 +7,8 @@
         4.06,
         2.43,
         22.86,
-        36.29
+        36.29,
+        53.95
       ],
       "tests/test_action_install.py": [
         1.77,
@@ -25,10 +26,12 @@
         5.51,
         4.02,
         61.92,
-        87.09
+        87.09,
+        124.8
       ],
       "tests/test_manifest_sources.py": [
-        92.2
+        92.2,
+        115.76
       ]
     },
     "ubuntu-latest / Python 3.15": {
@@ -36,7 +39,8 @@
         6.22,
         2.99,
         22.55,
-        34.61
+        34.61,
+        49.35
       ],
       "tests/test_action_install.py": [
         1.63,
@@ -51,7 +55,8 @@
         6.96,
         4.01,
         59.81,
-        82.94
+        82.94,
+        112.99
       ],
       "tests/test_manifest_sources.py": [
         86.91,
@@ -103,7 +108,8 @@
       "tests/test_action_retry.py": [
         20.73,
         14.09,
-        65.25
+        65.25,
+        89.57
       ],
       "tests/test_manifest_sources.py": [
         198.78
@@ -114,7 +120,8 @@
         25.73,
         18.3,
         45.15,
-        85.34
+        85.34,
+        120.76
       ],
       "tests/test_action_install.py": [
         7.79,
@@ -132,7 +139,8 @@
         55.22,
         75.96,
         111.52,
-        208.67
+        208.67,
+        302.67
       ],
       "tests/test_manifest_sources.py": [
         241.92,
