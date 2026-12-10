@@ -94,13 +94,15 @@
         8.18,
         10.66,
         15.82,
-        35.02
+        35.02,
+        57.12
       ],
       "tests/test_action_install.py": [
         2.64,
         4.5,
         8.32,
-        11.06
+        11.06,
+        14.23
       ],
       "tests/test_action_javascript.py": [
         23.7,
@@ -154,7 +156,8 @@
       "tests/test_action_audits.py": [
         42.15,
         21.95,
-        90.28
+        90.28,
+        119.51
       ],
       "tests/test_action_install.py": [
         11.06,
