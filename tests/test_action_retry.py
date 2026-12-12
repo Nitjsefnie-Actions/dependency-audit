@@ -45,11 +45,17 @@ MESSAGES = {CLIENT_ERROR: 'pip-audit failed with a non-retryable 4xx client erro
 # pattern's where the class matches case-insensitively, beside near misses for
 # every anchor and rows for the 4xx check's order, scope and case.
 CLASS_ROWS = [
-    ('transport-and-service', 'CONNECTION ABORTED.', RETRY),
-    ('transport-and-service', 'Connection RESET by peer', RETRY),
-    ('transport-and-service', 'connection Error', RETRY),
-    ('transport-and-service', 'READ TIMED OUT.', RETRY),
-    ('transport-and-service', 'Temporary Failure In Name Resolution', RETRY),
+    (mode, message, RETRY)
+    for mode in ('transport-and-service', 'transport', 'index')
+    for message in ('CONNECTION ABORTED.', 'Connection RESET by peer', 'connection Error',
+                    'READ TIMED OUT.', 'Temporary Failure In Name Resolution',
+                    'NewConnectionError: Failed To Establish A New Connection',
+                    "failed to resolve 'pypi.org' ([Errno -3] no address)",
+                    'HTTPSConnectionPool: (CONNECT TIMEOUT=15)')
+] + [
+    (mode, "failed to resolve 'pypi.org'", FINDING)
+    for mode in ('transport-and-service', 'transport', 'index')
+] + [
     ('transport-and-service', "COULD NOT CONNECT TO PYPI'S VULNERABILITY FEED", RETRY),
     ('transport-and-service', "could not connect to osv's vulnerability feed", RETRY),
     ('transport-and-service', 'Could not connect to PyPI', FINDING),
@@ -78,11 +84,6 @@ CLASS_ROWS = [
      CLIENT_ERROR),
     ('transport-and-service', '403 Client Error: Forbidden\\n429 Too Many Requests', RETRY),
     ('transport-and-service', 'Found 1 known vulnerability', FINDING),
-    ('transport', 'CONNECTION ABORTED.', RETRY),
-    ('transport', 'Connection RESET by peer', RETRY),
-    ('transport', 'connection Error', RETRY),
-    ('transport', 'READ TIMED OUT.', RETRY),
-    ('transport', 'temporary failure IN NAME RESOLUTION', RETRY),
     ('transport', '404 Client Error: Not Found\\nConnection reset by peer', RETRY),
     ('transport', '503 Service Unavailable', FINDING),
     ('transport', '429 Too Many Requests', FINDING),
@@ -93,16 +94,7 @@ CLASS_ROWS = [
     ('index', "COULD NOT CONNECT TO OSV'S VULNERABILITY FEED", RETRY),
     ('index', "could not connect to pypi's vulnerability feed", RETRY),
     ('index', 'connection ABORT', RETRY),
-    ('index', 'Connection Aborted.', RETRY),
-    ('index', 'CONNECTION RESET', RETRY),
-    ('index', 'connection error', RETRY),
-    ('index', 'Failed To Establish A New Connection', RETRY),
-    ('index', "failed to resolve 'pypi.org' ([Errno -3] no address)", RETRY),
-    ('index', "failed to resolve 'pypi.org'", FINDING),
-    ('index', 'HTTPSConnectionPool: (CONNECT TIMEOUT=15)', RETRY),
     ('index', "WARNING: Failed To Upgrade 'pip'", RETRY),
-    ('index', 'READ TIMED OUT', RETRY),
-    ('index', 'Temporary Failure In Name Resolution', RETRY),
     ('index', '500 server error', RETRY),
     ('index', '502 BAD GATEWAY', RETRY),
     ('index', '503 service unavailable', RETRY),

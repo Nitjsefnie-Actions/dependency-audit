@@ -44,9 +44,6 @@ def npm_http(status):
                        'error': {'summary': '', 'detail': ''}})
 
 
-NPM_REFUSED = json.dumps({
-    'message': f'request to {BULK} failed, reason: connect ECONNREFUSED 127.0.0.1:443',
-    'error': {'summary': '', 'detail': ''}})
 NPM_NO_LOCKFILE = json.dumps({'error': {
     'code': 'ENOLOCK', 'summary': 'This command requires an existing lockfile.',
     'detail': 'Try creating one first with: npm i --package-lock-only'}})
@@ -337,9 +334,20 @@ NPM_FIRST_ATTEMPT = [
     ((1, npm_http(404), ''), f'unreachable — 404 Answer - POST {BULK_PRINTED} - x'),
     ((1, '{"error": {"summary": "", "detail": ""}}', ''),
      'unreachable — the error report gave no reason'),
-    ((1, NPM_REFUSED, ''),
-     f'unreachable — request to {BULK_PRINTED} failed? reason? connect ECONNREFUSED'
-     ' 127.0.0.1?443')]
+    ((1, '{"message":"ENOTFOUND_suffix","error":{}}', ''), 'unreachable — ENOTFOUND_suffix'),
+    ((1, '{"statusCode":403,"message":"ETIMEDOUT","error":{}}', ''), 'unreachable — ETIMEDOUT')]
+
+
+@pytest.mark.parametrize('reason', ['connect ECONNREFUSED 127.0.0.1:443', 'getaddrinfo ENOTFOUND',
+                                    'getaddrinfo EAI_AGAIN', 'read ECONNRESET', 'connect ETIMEDOUT',
+                                    'socket hang up'])
+def test_npm_retries_connection_failures(tmp_path, reason):
+    error = json.dumps({'message': f'request to {BULK} failed, reason: {reason}',
+                        'error': {'summary': '', 'detail': ''}})
+    run = run_npm(tmp_path, (1, error, ''), (0, npm_report(), ''))
+    assert (run.returncode, run.sleeps, len(attempt_lines(run))) == (0, [30], 2)
+    assert f"transient — request to {BULK_PRINTED} failed? reason? {reason.replace(':', '?')}" in (
+        attempt_lines(run)[0])
 
 
 @pytest.mark.parametrize('status, transient', [

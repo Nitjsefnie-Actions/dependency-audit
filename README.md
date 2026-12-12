@@ -370,13 +370,13 @@ stdout and stderr together, and every other failure is reported at once.
   network, and checking it first keeps the 429, the one 4xx that means "come
   back later", the only one retried. Then a retry on any of these, matched
   case-insensitively:
-  - `connection (aborted|reset|error)|read timed out|temporary failure in name resolution`
+  - `connection (aborted|reset|error)|read timed out|temporary failure in name resolution|failed to establish a new connection|failed to resolve .*\(\[errno|\(connect timeout=`
   - `Could not connect to (PyPI|OSV).*vulnerability feed`
   - `(^|[[:space:]])[[:alnum:]_.]*SSLError:`
   - `5[0-9][0-9] Server Error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout|429 (Client Error|Too Many Requests)`
   - `(^|[[:space:]])(pip_audit\._service\.interface\.)?ServiceError:`
 - `transport`: a retry only on
-  `connection (aborted|reset|error)|read timed out|temporary failure in name resolution`
+  `connection (aborted|reset|error)|read timed out|temporary failure in name resolution|failed to establish a new connection|failed to resolve .*\(\[errno|\(connect timeout=`
   (case-insensitive). There is no 4xx check, and every other failure, a 4xx,
   a 5xx and a 429 included, is a finding.
 - `index`: a 4xx check scoped to one line: a line matching
@@ -511,8 +511,10 @@ one of five verdicts, printed as
   per advisory in an entry's `via`, and
   `  <module_name> <severity>: <title> (vulnerable <vulnerable_versions>, patched <patched_versions>) <github_advisory_id>`
   for pnpm.
-- `transient`: an npm error report whose `statusCode` is 429 or 500-599, or a
-  pnpm error whose message says `responded with <NNN>` only with 429 or 5xx
+- `transient`: an npm error report whose `statusCode` is 429 or 500-599.
+  If npm gives no `statusCode`, a message containing `ENOTFOUND`, `EAI_AGAIN`,
+  `ECONNRESET`, `ECONNREFUSED`, `ETIMEDOUT` or `socket hang up` also qualifies.
+  For pnpm, the message must say `responded with <NNN>` only with 429 or 5xx
   statuses. The step retries after 30 seconds, at most 3 attempts in all,
   then fails with `<detail> — the advisory endpoint was still unavailable after 3 attempts`.
 - `unreachable`: any other error report.
@@ -523,13 +525,6 @@ one of five verdicts, printed as
 `unreachable` and `unreadable` fail at once with
 `<detail> — the lockfile was NOT audited, so this run reports nothing about it`.
 `transient`, `unreachable` and `unreadable` print `audit.err` first.
-
-Only an HTTP 429 or 5xx is retried, the registry's own word that it is
-overloaded or failing, and a finding never is. Unlike the Python audit's
-default `retry-on`, a network error that carries no HTTP status
-(`ECONNRESET`, `ETIMEDOUT`, `EAI_AGAIN`, a refused connection) is
-`unreachable` and is not retried: npm 11.13.0's report for a refused
-connection carries a `message` and an `error` but no `statusCode`.
 
 **The output filter.** Everything these steps print that comes from the
 lockfile or a manager, every package name, version, title, range, error

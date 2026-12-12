@@ -39,6 +39,11 @@ function npmVerdict(report, code) {
     if (report.error.code === 'ENOLOCK') return ['unreadable', 'the workspace has no package-lock.json'];
     const status = report.statusCode;
     if (Number.isInteger(status) && retryable(status)) return ['transient', `the advisory endpoint answered ${status}`];
+    // npm reports failures before an HTTP response in the message alone.
+    if (status === undefined && typeof report.message === 'string'
+        && /\b(?:ENOTFOUND|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ETIMEDOUT|socket hang up)\b/.test(report.message)) {
+      return ['transient', safe(report.message)];
+    }
     return unreachable(report.message || report.error.summary);
   }
   if (!isMap(report.vulnerabilities)) return ['unreadable', 'the report carried neither an error nor a vulnerabilities field'];
