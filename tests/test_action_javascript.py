@@ -334,20 +334,32 @@ NPM_FIRST_ATTEMPT = [
     ((1, npm_http(404), ''), f'unreachable — 404 Answer - POST {BULK_PRINTED} - x'),
     ((1, '{"error": {"summary": "", "detail": ""}}', ''),
      'unreachable — the error report gave no reason'),
-    ((1, '{"message":"ENOTFOUND_suffix","error":{}}', ''), 'unreachable — ENOTFOUND_suffix'),
-    ((1, '{"statusCode":403,"message":"ETIMEDOUT","error":{}}', ''), 'unreachable — ETIMEDOUT')]
+    ((1, '{"statusCode":403,"message":"ETIMEDOUT","error":{}}', ''), 'unreachable — ETIMEDOUT'),
+    ((1, json.dumps({'error': {}, 'message': f'request to {BULK} failed, reason: ',
+                     'statusCode': 403}), ''),
+     f'unreachable — request to {BULK_PRINTED} failed? reason? ')
+] + [((1, json.dumps({'error': {}, 'message': msg}), ''),
+      'unreachable — ' + msg.translate(str.maketrans(':,', '??')))
+     for msg in ('ENOTFOUND_suffix', 'reason: connect econnrefused', 'reason: XECONNREFUSED',
+                 'request to x failed, reason: ', 'network timeout at: ', 'Idle timeout reached',
+                 f'request to {BULK} failed', f'warning: request to {BULK} failed, reason: ',
+                 f'Invalid response body while trying to fetch {BULK}: invalid json')]
 
 
-@pytest.mark.parametrize('reason', ['connect ECONNREFUSED 127.0.0.1:443', 'getaddrinfo ENOTFOUND',
-                                    'getaddrinfo EAI_AGAIN', 'read ECONNRESET', 'connect ETIMEDOUT',
-                                    'socket hang up'])
-def test_npm_retries_connection_failures(tmp_path, reason):
-    error = json.dumps({'message': f'request to {BULK} failed, reason: {reason}',
-                        'error': {'summary': '', 'detail': ''}})
+@pytest.mark.parametrize('message', [
+    f'request to {BULK} failed, reason: {reason}' for reason in (
+        'connect ECONNREFUSED 127.0.0.1:443', 'getaddrinfo ENOTFOUND', 'getaddrinfo EAI_AGAIN',
+        'read ECONNRESET', 'connect ETIMEDOUT', 'socket hang up', '', 'connect ENETUNREACH',
+        'Client network socket disconnected before secure TLS connection was established')
+] + [f'network timeout at: {BULK}', 'connect ECONNREFUSED', 'getaddrinfo ENOTFOUND',
+     f'Invalid response body while trying to fetch {BULK}: Idle timeout reached for host '
+     '`registry.npmjs.org:443`'])
+def test_npm_retries_connection_failures(tmp_path, message):
+    error = json.dumps({'message': message, 'error': {'summary': '', 'detail': ''}})
     run = run_npm(tmp_path, (1, error, ''), (0, npm_report(), ''))
     assert (run.returncode, run.sleeps, len(attempt_lines(run))) == (0, [30], 2)
-    assert f"transient — request to {BULK_PRINTED} failed? reason? {reason.replace(':', '?')}" in (
-        attempt_lines(run)[0])
+    filtered = message.translate(str.maketrans(':,`', '???'))
+    assert attempt_lines(run)[0] == f'attempt 1 of 3, {NPM} exited 1: transient — {filtered}'
 
 
 @pytest.mark.parametrize('status, transient', [

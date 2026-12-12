@@ -41,72 +41,57 @@ RETRY, CLIENT_ERROR, FINDING = 'retried', 'non-retryable 4xx', 'findings'
 MESSAGES = {CLIENT_ERROR: 'pip-audit failed with a non-retryable 4xx client error:',
             FINDING: 'pip-audit reported findings:'}
 
-# Each alternative of each class's patterns, written in a case other than the
-# pattern's where the class matches case-insensitively, beside near misses for
-# every anchor and rows for the 4xx check's order, scope and case.
+
+def cases(modes, outcome, *messages):
+    return [(mode, message, outcome) for mode in modes for message in messages]
+
+
+ALL_MODES = ('transport-and-service', 'transport', 'index')
 CLASS_ROWS = [
-    (mode, message, RETRY)
-    for mode in ('transport-and-service', 'transport', 'index')
-    for message in ('CONNECTION ABORTED.', 'Connection RESET by peer', 'connection Error',
-                    'READ TIMED OUT.', 'Temporary Failure In Name Resolution',
-                    'NewConnectionError: Failed To Establish A New Connection',
-                    "failed to resolve 'pypi.org' ([Errno -3] no address)",
-                    'HTTPSConnectionPool: (CONNECT TIMEOUT=15)')
-] + [
-    (mode, "failed to resolve 'pypi.org'", FINDING)
-    for mode in ('transport-and-service', 'transport', 'index')
-] + [
-    ('transport-and-service', "COULD NOT CONNECT TO PYPI'S VULNERABILITY FEED", RETRY),
-    ('transport-and-service', "could not connect to osv's vulnerability feed", RETRY),
-    ('transport-and-service', 'Could not connect to PyPI', FINDING),
-    ('transport-and-service', 'requests.exceptions.sslerror: bad handshake', RETRY),
-    ('transport-and-service', 'SSLError: at the start of a line', RETRY),
-    ('transport-and-service', 'the request failed: ssl.SSLError: after a space', RETRY),
-    ('transport-and-service', 'foo-SSLError: after a hyphen', FINDING),
-    ('transport-and-service', '500 SERVER ERROR: oops', RETRY),
-    ('transport-and-service', '502 bad gateway', RETRY),
-    ('transport-and-service', '503 SERVICE UNAVAILABLE', RETRY),
-    ('transport-and-service', '503 Service Unavailable', RETRY),
-    ('transport-and-service', '504 gateway timeout', RETRY),
-    ('transport-and-service', '429 CLIENT ERROR: slow down', RETRY),
-    ('transport-and-service', '429 too many requests', RETRY),
-    ('transport-and-service', '429 Too Many Requests', RETRY),
-    ('transport-and-service', 'serviceerror: no answer', RETRY),
-    ('transport-and-service', 'PIP_AUDIT._SERVICE.INTERFACE.SERVICEERROR: down', RETRY),
-    ('transport-and-service', 'the audit raised ServiceError: after a space', RETRY),
-    ('transport-and-service', 'pip_audit._service.interface.ServiceError: the vulnerability'
-     ' service is unavailable', RETRY),
-    ('transport-and-service', 'xServiceError: inside a word', FINDING),
-    ('transport-and-service', '404 client error: not found', CLIENT_ERROR),
-    ('transport-and-service', '404 Client Error: Not Found for url: https://pypi.org/simple/x/',
-     CLIENT_ERROR),
-    ('transport-and-service', '404 Client Error: Not Found\\nConnection reset by peer',
-     CLIENT_ERROR),
-    ('transport-and-service', '403 Client Error: Forbidden\\n429 Too Many Requests', RETRY),
-    ('transport-and-service', 'Found 1 known vulnerability', FINDING),
+    *cases(ALL_MODES, RETRY,
+           'CONNECTION ABORTED.', 'Connection RESET by peer', 'connection Error', 'READ TIMED OUT.',
+           'Temporary Failure In Name Resolution',
+           'NewConnectionError: Failed To Establish A New Connection',
+           "failed to resolve 'pypi.org' ([Errno -3] no address)",
+           'HTTPSConnectionPool: (CONNECT TIMEOUT=15)',
+           "COULD NOT CONNECT TO PYPI'S VULNERABILITY FEED",
+           "could not connect to osv's vulnerability feed",
+           "COULD NOT CONNECT TO OSV'S VULNERABILITY FEED",
+           "could not connect to pypi's vulnerability feed",
+           "ERROR:pip_audit._cli:Failed to upgrade `pip`: ['python', '-m', 'pip', 'install']",
+           'requests.exceptions.SSLError: SSLError(SSLEOFError(8, EOF occurred))'),
+    *cases(ALL_MODES, FINDING,
+           "failed to resolve 'pypi.org'", "failed to resolve x errno", "failed to resolve x ([x",
+           'failed to establish a new', 'establish a new connection', 'connect timeout=15',
+           '(connect timeout)', 'timeout=15', 'Could not connect to PyPI', 'Failed to upgrade pipx',
+           'Found 1 known vulnerability'),
+    *cases(('transport-and-service',), RETRY,
+           'requests.exceptions.sslerror: bad handshake', 'SSLError: at the start of a line',
+           'the request failed: ssl.SSLError: after a space', '500 SERVER ERROR: oops',
+           '502 bad gateway', '503 SERVICE UNAVAILABLE', '503 Service Unavailable',
+           '504 gateway timeout',
+           '429 CLIENT ERROR: slow down', '429 too many requests', '429 Too Many Requests',
+           'serviceerror: no answer', 'PIP_AUDIT._SERVICE.INTERFACE.SERVICEERROR: down',
+           'the audit raised ServiceError: after a space',
+           '403 Client Error: Forbidden\\n429 Too Many Requests',
+           'pip_audit._service.interface.ServiceError: the vulnerability service is unavailable'),
+    *cases(('transport-and-service',), FINDING,
+           'foo-SSLError: after a hyphen', 'xServiceError: inside a word'),
+    *cases(('transport-and-service',), CLIENT_ERROR, '404 client error: not found',
+           '404 Client Error: Not Found for url: https://pypi.org/simple/x/'),
+    *cases(('transport-and-service', 'index'), CLIENT_ERROR,
+           '404 Client Error: Not Found\\nConnection reset by peer'),
     ('transport', '404 Client Error: Not Found\\nConnection reset by peer', RETRY),
-    ('transport', '503 Service Unavailable', FINDING),
-    ('transport', '429 Too Many Requests', FINDING),
-    ('transport', '404 Client Error: Not Found', FINDING),
-    ('transport', 'pip_audit._service.interface.ServiceError: down', FINDING),
-    ('transport', 'ssl.SSLError: bad handshake', FINDING),
-    ('index', 'SSLERROR(bad handshake)', RETRY),
-    ('index', "COULD NOT CONNECT TO OSV'S VULNERABILITY FEED", RETRY),
-    ('index', "could not connect to pypi's vulnerability feed", RETRY),
-    ('index', 'connection ABORT', RETRY),
-    ('index', "WARNING: Failed To Upgrade 'pip'", RETRY),
-    ('index', '500 server error', RETRY),
-    ('index', '502 BAD GATEWAY', RETRY),
-    ('index', '503 service unavailable', RETRY),
-    ('index', '504 GATEWAY TIMEOUT', RETRY),
-    ('index', '429 CLIENT ERROR', RETRY),
-    ('index', '429 too many requests', RETRY),
-    ('index', '403 Client Error: 429 Too Many Requests', RETRY),
+    *cases(('transport',), FINDING, '503 Service Unavailable', '429 Too Many Requests',
+           '404 Client Error: Not Found', 'ssl.SSLError: bad handshake',
+           'requests.exceptions.SSLError: CERTIFICATE_VERIFY_FAILED'),
+    *cases(('transport', 'index'), FINDING, 'pip_audit._service.interface.ServiceError: down'),
+    *cases(('index',), RETRY,
+           'SSLERROR(bad handshake)', 'connection ABORT', "WARNING: Failed To Upgrade 'pip'",
+           '500 server error', '502 BAD GATEWAY', '503 service unavailable', '504 GATEWAY TIMEOUT',
+           '429 CLIENT ERROR', '429 too many requests', '403 Client Error: 429 Too Many Requests'),
     ('index', '403 Client Error: Forbidden\\n429 Too Many Requests', CLIENT_ERROR),
-    ('index', '404 Client Error: Not Found\\nConnection reset by peer', CLIENT_ERROR),
     ('index', '404 client error: lower case is no 4xx line', FINDING),
-    ('index', 'pip_audit._service.interface.ServiceError: down', FINDING),
-    ('index', 'Found 1 known vulnerability', FINDING),
 ]
 
 
