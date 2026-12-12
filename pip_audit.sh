@@ -159,13 +159,14 @@ audit_local_pair() {
 }
 classify() {
   local transport='connection (aborted|reset|error)|read timed out|temporary failure in name resolution|failed to establish a new connection|failed to resolve .*\(\[errno|\(connect timeout='
+  transport+="|Failed to upgrade \`pip\`"
+  transport+='|Could not connect to (PyPI|OSV).*vulnerability feed|SSLEOFError\('
   case $DEPENDENCY_AUDIT_RETRY_ON in
     transport-and-service)
       if grep -qiE '4[0-9][0-9] Client Error' "$out" \
           && ! grep -qiE '429 (Client Error|Too Many Requests)' "$out"; then
         verdict=client-error
       elif grep -qiE "$transport" "$out" \
-          || grep -qiE 'Could not connect to (PyPI|OSV).*vulnerability feed' "$out" \
           || grep -qiE '(^|[[:space:]])[[:alnum:]_.]*SSLError:' "$out" \
           || grep -qiE '5[0-9][0-9] Server Error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout|429 (Client Error|Too Many Requests)' "$out" \
           || grep -qiE '(^|[[:space:]])(pip_audit\._service\.interface\.)?ServiceError:' "$out"; then

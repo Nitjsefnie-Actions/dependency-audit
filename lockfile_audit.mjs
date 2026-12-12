@@ -34,14 +34,20 @@ function printFiltered(path) {
   }
 }
 
+function npmTransportFailure(message) {
+  // When every address fails, npm can leave the reason empty.
+  return /^request to https?:\/\/\S+ failed, reason:(?: |$)/.test(message)
+    || /^network timeout at: https?:\/\/\S+$/.test(message)
+    || /^Invalid response body while trying to fetch https?:\/\/\S+: Idle timeout reached for host /.test(message)
+    || /\b(?:ENOTFOUND|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ETIMEDOUT|socket hang up)\b/.test(message);
+}
+
 function npmVerdict(report, code) {
   if (report.error) {
     if (report.error.code === 'ENOLOCK') return ['unreadable', 'the workspace has no package-lock.json'];
     const status = report.statusCode;
     if (Number.isInteger(status) && retryable(status)) return ['transient', `the advisory endpoint answered ${status}`];
-    // npm reports failures before an HTTP response in the message alone.
-    if (status === undefined && typeof report.message === 'string'
-        && /\b(?:ENOTFOUND|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ETIMEDOUT|socket hang up)\b/.test(report.message)) {
+    if (status === undefined && typeof report.message === 'string' && npmTransportFailure(report.message)) {
       return ['transient', safe(report.message)];
     }
     return unreachable(report.message || report.error.summary);

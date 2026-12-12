@@ -371,14 +371,14 @@ stdout and stderr together, and every other failure is reported at once.
   back later", the only one retried. Then a retry on any of these, matched
   case-insensitively:
   - `connection (aborted|reset|error)|read timed out|temporary failure in name resolution|failed to establish a new connection|failed to resolve .*\(\[errno|\(connect timeout=`
-  - `Could not connect to (PyPI|OSV).*vulnerability feed`
+  - `` Failed to upgrade `pip` ``, `Could not connect to (PyPI|OSV).*vulnerability feed` or `SSLEOFError\(`
   - `(^|[[:space:]])[[:alnum:]_.]*SSLError:`
   - `5[0-9][0-9] Server Error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout|429 (Client Error|Too Many Requests)`
   - `(^|[[:space:]])(pip_audit\._service\.interface\.)?ServiceError:`
-- `transport`: a retry only on
-  `connection (aborted|reset|error)|read timed out|temporary failure in name resolution|failed to establish a new connection|failed to resolve .*\(\[errno|\(connect timeout=`
-  (case-insensitive). There is no 4xx check, and every other failure, a 4xx,
-  a 5xx and a 429 included, is a finding.
+- `transport` retries only the first two groups above, case-insensitively.
+  This includes a TLS peer closing the connection during the handshake.
+  A certificate verification error alone does not trigger a retry. There is
+  no 4xx check. Other failures, including 5xx and 429, count as findings.
 - `index`: a 4xx check scoped to one line: a line matching
   `4[0-9][0-9] Client Error` (case-sensitive) that does not contain `429`
   fails at once. A 429 elsewhere in the output, such as an advisory version
@@ -386,6 +386,9 @@ stdout and stderr together, and every other failure is reported at once.
   on
   `SSLError|Could not connect to (PyPI|OSV).*vulnerability feed|connection (abort|aborted|reset|error)|failed to establish a new connection|failed to resolve .*\(\[errno|\(connect timeout=|failed to upgrade .pip.|read timed out|temporary failure in name resolution|5[0-9][0-9] (Server Error|Bad Gateway|Service Unavailable|Gateway Timeout)|429 (Client Error|Too Many Requests)`
   (case-insensitive). It has no `ServiceError` pattern.
+
+When pip-audit reports only that its pip upgrade failed, it hides pip's
+diagnostic. All three modes retry that message even if the cause was local.
 
 A retryable failure prints `attempt <n>: transport/service failure, retrying`
 and the output's last 5 lines on stdout, then retries the same audit in
@@ -512,8 +515,10 @@ one of five verdicts, printed as
   `  <module_name> <severity>: <title> (vulnerable <vulnerable_versions>, patched <patched_versions>) <github_advisory_id>`
   for pnpm.
 - `transient`: an npm error report whose `statusCode` is 429 or 500-599.
-  If npm gives no `statusCode`, a message containing `ENOTFOUND`, `EAI_AGAIN`,
-  `ECONNRESET`, `ECONNREFUSED`, `ETIMEDOUT` or `socket hang up` also qualifies.
+  Without a `statusCode`, npm's `request to <url> failed, reason:` diagnostic
+  qualifies even when the reason is empty. Network timeouts, idle timeouts
+  reading the response and the network diagnostics `ENOTFOUND`, `EAI_AGAIN`,
+  `ECONNRESET`, `ECONNREFUSED`, `ETIMEDOUT` and `socket hang up` also qualify.
   For pnpm, the message must say `responded with <NNN>` only with 429 or 5xx
   statuses. The step retries after 30 seconds, at most 3 attempts in all,
   then fails with `<detail> — the advisory endpoint was still unavailable after 3 attempts`.
