@@ -78,8 +78,7 @@ def test_audit_options_and_ignore_vulns_reach_every_invocation(tmp_path, plus, e
                       pyproject_extras=extras, local_version_manifest='requirements-test.txt',
                       ignore_vulns='PYSEC-2024-1  # tracked in #123; clears when 2.1 ships\n'
                                    '# a whole-line comment\n  GHSA-aaaa-bbbb-cccc\n')
-    assert run.returncode == 0, run.stderr
-    assert len(run.audits) == audits
+    assert (run.returncode, len(run.audits)) == (0, audits), run.stderr
     for argv in run.audits:  # ignore-vulns in order, without their comments
         assert argv[:4] == ['--progress-spinner', 'off', '--disable-pip', '--require-hashes']
         assert argv.count('--ignore-vuln') == 2
@@ -109,9 +108,8 @@ def test_the_project_then_its_extras_are_audited_before_the_manifests(tmp_path, 
 def test_a_pyproject_with_no_extras_fails(tmp_path, pyproject):
     run = _run_action(tmp_path, {'pyproject.toml': pyproject, 'requirements.txt': 'x\n'},
                       [CLEAN] * 2, pyproject_extras='true')
-    assert run.returncode == 1
+    assert (run.returncode, run.audits) == (1, [])
     assert 'pyproject.toml declares no extras' in run.stderr
-    assert run.audits == []
 
 
 @pytest.mark.parametrize('plus', ['%2B', '+'])
@@ -136,9 +134,8 @@ def test_a_local_version_manifest_is_audited_with_its_public_release_on_osv(tmp_
     TEST_MANIFEST.format(plus='%2B') + TEST_MANIFEST.format(plus='+').replace('pytest', 'pluggy')])
 def test_a_local_version_manifest_without_exactly_one_wheel_pin_fails(tmp_path, manifest):
     run = run_local(tmp_path, [CLEAN] * 3, manifest)
-    assert run.returncode == 1
+    assert (run.returncode, run.audits) == (1, [])
     assert 'requirements-test.txt does not pin exactly one local-version wheel' in run.stderr
-    assert run.audits == []
 
 
 # The file and its derived release are one attempt, the release audited only
@@ -212,6 +209,5 @@ def test_the_sdist_wheel_build_precedes_every_audit_and_retries_as_the_install(t
 def test_no_sdist_wheels_builds_nothing_and_sets_no_pip_environment(tmp_path):
     run = _run_action(tmp_path, ('requirements.txt',), [CLEAN],
                       sdist_wheels_for='requirements.txt')
-    assert run.returncode == 0, run.stderr
-    assert len(run.pips) == 1
+    assert (run.returncode, len(run.pips)) == (0, 1), run.stderr
     assert run.audit_env == ['PIP_FIND_LINKS=unset PIP_ONLY_BINARY=unset']

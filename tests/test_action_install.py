@@ -33,8 +33,7 @@ def test_the_install_reads_the_pip_audit_manifest_with_the_chosen_options(
 def test_whole_command_retries_with_doubling_pauses_within_300_seconds(
         tmp_path, plan, installs, sleeps, status):
     run = _run_action(tmp_path, ('requirements.txt',), [CLEAN], plan)
-    assert run.returncode == status, run.stderr
-    assert (len(run.pips), run.sleeps) == (installs, sleeps)
+    assert (run.returncode, len(run.pips), run.sleeps) == (status, installs, sleeps), run.stderr
     assert len(run.audits) == (1 if status == 0 else 0)
     assert all(f'exit 3, retrying in {pause}s\n' in run.stderr for pause in sleeps)
 
@@ -59,7 +58,6 @@ def test_pip_and_none_install_once(tmp_path, install_retry, options):
 @pytest.mark.parametrize('value', ['True', ''])
 def test_an_invalid_input_fails_before_the_install(tmp_path, name, accepted, value):
     run = _run_action(tmp_path, ('requirements.txt',), [CLEAN], **{name.replace('-', '_'): value})
-    assert run.returncode == 1
-    assert run.failed_step == 0
+    assert (run.returncode, run.failed_step) == (1, 0)
     assert f'input {name} must be one of: {accepted}' in run.stderr
     assert run.pips == [] and run.audits == []

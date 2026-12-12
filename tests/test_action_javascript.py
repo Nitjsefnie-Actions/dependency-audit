@@ -128,10 +128,9 @@ def attempt_lines(run):
 def test_a_refused_ecosystems_value_fails_before_any_setup(tmp_path, value):
     # A workspace file named npm would let an unquoted glob expand to it.
     run = _run_action(tmp_path, ('requirements.txt', 'npm'), [CLEAN], ecosystems=value)
-    assert (run.returncode, run.failed_step) == (1, 0)
+    assert (run.returncode, run.failed_step, run.sequence) == (1, 0, [])
     assert run.stderr == f"input ecosystems must be one of: python npm pnpm (got '{value}')\n"
     assert set(list(run.outcomes.values())[1:]) == {'skipped'}
-    assert run.sequence == []
 
 
 @pytest.mark.parametrize('ecosystems, python, node, pnpm', [
@@ -156,11 +155,10 @@ def test_each_listed_ecosystem_selects_exactly_its_steps(tmp_path, ecosystems, p
 
 def test_the_default_sets_up_no_node_and_calls_no_javascript_tool(tmp_path):
     run = _run_action(tmp_path, ('requirements.txt',), [CLEAN])
-    assert run.returncode == 0, run.stderr
+    assert (run.returncode, run.js_env) == (0, []), run.stderr
     assert [run.outcomes[step] for step in JS_STEPS] == ['skipped'] * 3
     assert run.sequence == ['python: -m pip install -r requirements-pip-audit.txt',
                             'pip-audit: --progress-spinner off --requirement requirements.txt']
-    assert run.js_env == []
 
 
 def test_without_python_its_inputs_are_not_read(tmp_path):
@@ -220,9 +218,8 @@ def test_a_failed_node_setup_runs_no_javascript_step(tmp_path, ecosystems):
 
 def test_corepack_retries_twice_ten_seconds_apart_then_stops_before_pnpm(tmp_path):
     run = run_pnpm(tmp_path, corepack=[(0, '', '')] + [(1, '', 'Internal Error: down\n')] * 3)
-    assert (run.returncode, run.failed_step) == (1, 5)
+    assert (run.returncode, run.failed_step, run.sleeps) == (1, 5, [10, 10])
     assert calls(run) == ['corepack: enable'] + ['corepack: install --global pnpm@12.23.0'] * 3
-    assert run.sleeps == [10, 10]
     assert run.stdout.splitlines() == [
         'corepack install attempt 1 of 3 failed; retrying.',
         'corepack install attempt 2 of 3 failed; retrying.',
@@ -234,11 +231,10 @@ def test_corepack_retries_twice_ten_seconds_apart_then_stops_before_pnpm(tmp_pat
 def test_corepack_installs_the_pnpm_version_input_after_one_retry(tmp_path):
     run = run_pnpm(tmp_path, (0, pnpm_report(), ''),
                    corepack=[(0, '', ''), (1, '', ''), (0, '', '')], pnpm_version='11.0.1')
-    assert run.returncode == 0, run.stdout
+    assert (run.returncode, run.sleeps) == (0, [10]), run.stdout
     assert calls(run) == ['corepack: enable', 'corepack: install --global pnpm@11.0.1',
                           'corepack: install --global pnpm@11.0.1', 'pnpm: --version',
                           'pnpm: config get audit --json', 'pnpm: audit --json']
-    assert run.sleeps == [10]
 
 
 def test_pnpm_version_output_is_filtered_and_its_failure_stops_the_job(tmp_path):
@@ -367,9 +363,8 @@ def test_npm_retries_connection_failures(tmp_path, message):
     (499, False), (600, False), ('503', False)])
 def test_npm_retries_only_a_429_or_5xx_status(tmp_path, status, transient):
     run = run_npm(tmp_path, (1, npm_http(status), ''), (0, npm_report(), ''))
-    assert run.returncode == (0 if transient else 1), run.stdout
+    assert (run.returncode, run.sleeps) == ((0, [30]) if transient else (1, [])), run.stdout
     assert len(attempt_lines(run)) == (2 if transient else 1)
-    assert run.sleeps == ([30] if transient else [])
     verdict = 'transient — the advisory endpoint answered' if transient else 'unreachable — '
     assert f'exited 1: {verdict}' in attempt_lines(run)[0]
 
@@ -419,18 +414,16 @@ def test_verdicts_that_end_on_the_first_attempt(tmp_path, manager, reply, line):
     if not line.startswith('clean'):
         printed += [*reply[2].splitlines(), line.split(' — ', 1)[1] + NOT_AUDITED]
     assert run.stdout.splitlines() == printed
-    assert run.sleeps == []
-    assert run.returncode == (0 if line.startswith('clean') else 1)
+    assert (run.returncode, run.sleeps) == (0 if line.startswith('clean') else 1, [])
 
 
 @pytest.mark.parametrize('statuses', [(503,), (429,), (503, 429), (500, 599)])
 def test_pnpm_retries_when_every_status_is_429_or_5xx(tmp_path, statuses):
     run = run_pnpm(tmp_path, (1, pnpm_http(*statuses), ''), (0, pnpm_report(), ''))
-    assert run.returncode == 0, run.stdout
+    assert (run.returncode, run.sleeps) == (0, [30]), run.stdout
     answered = ' and '.join(map(str, statuses))
     assert attempt_lines(run)[0] == (
         f'attempt 1 of 3, {PNPM} exited 1: transient — the advisory endpoint answered {answered}')
-    assert run.sleeps == [30]
 
 
 QS = npm_entry('qs', 'low', 'Prototype Pollution in qs', '>=6.0.0 <6.2.4', 'GHSA-gqgv-6jq5-jjj9')
