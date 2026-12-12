@@ -436,7 +436,9 @@ environment (`HTTPS_PROXY`, `npm_config_*`, `pnpm_config_*`), the user and
 global npmrc, and pnpm's global `config.yaml`. A self-hosted runner that
 reached the registry through a `cafile`, `ca` or proxy setting in a committed
 `.npmrc` now fails the audit as `unreachable` until that setting moves into the
-runner's own configuration.
+runner's own configuration; an npm attempt that misses its proxy, or any
+attempt killed at the time limit, is `transient`, so that audit fails after the
+third.
 
 - npm: nothing is installed. `package.json`, `package-lock.json` and
   `npm-shrinkwrap.json` are copied, each when present, and the npm that
@@ -528,6 +530,8 @@ one of five verdicts, printed as
   qualifies even when the reason is empty. Network timeouts, idle timeouts
   reading the response and the network diagnostics `ENOTFOUND`, `EAI_AGAIN`,
   `ECONNRESET`, `ECONNREFUSED`, `ETIMEDOUT` and `socket hang up` also qualify.
+  A `request to <url> failed, reason:` diagnostic whose reason is a rejected
+  certificate does not: it fails the same way on every attempt.
   For pnpm, the message must say `responded with <NNN>` only with 429 or 5xx
   statuses. The step retries after 30 seconds, at most 3 attempts in all,
   then fails with `<detail> — the advisory endpoint was still unavailable after 3 attempts`.

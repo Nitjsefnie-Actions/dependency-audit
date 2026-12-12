@@ -210,9 +210,8 @@ def test_a_failed_node_setup_runs_no_javascript_step(tmp_path, ecosystems):
     plans = {'npm': [(0, npm_report(), '')], 'corepack': INSTALLED,
              'pnpm': [VERSION, (0, pnpm_report(), '')]}
     run = _run_action(tmp_path, js_plans=plans, failing_uses=('node',), ecosystems=ecosystems)
-    assert (run.returncode, run.failed_step) == (1, 4)
+    assert (run.returncode, run.failed_step, calls(run)) == (1, 4, [])
     assert [run.outcomes[step] for step in JS_STEPS] == ['failure', 'skipped', 'skipped']
-    assert calls(run) == []
 
 
 # --- What the audits may run (item 4). ---
@@ -257,8 +256,7 @@ def test_every_javascript_call_carries_its_managers_pins(tmp_path, ecosystems):
         run = run_pnpm(tmp_path, (1, pnpm_http(503), ''), (0, pnpm_report(), ''))
         expected = ['corepack enable', 'corepack install --global pnpm@12.23.0',
                     'pnpm --version', 'pnpm config get audit --json', PNPM, PNPM]
-    assert run.returncode == 0, run.stdout
-    assert [call for call, _ in run.js_env] == expected
+    assert (run.returncode, [call for call, _ in run.js_env]) == (0, expected), run.stdout
     for call, pins in run.js_env:
         wanted = NPM_PINS if call.startswith('npm ') else PNPM_PINS
         assert pins.items() >= wanted.items(), call
@@ -336,19 +334,23 @@ NPM_FIRST_ATTEMPT = [
                      'statusCode': 403}), ''),
      f'unreachable — request to {BULK_PRINTED} failed? reason? ')
 ] + [((1, json.dumps({'error': {}, 'message': msg}), ''),
-      'unreachable — ' + msg.translate(str.maketrans(':,', '??')))
+      'unreachable — ' + msg.translate(str.maketrans(':,;', '???')))
      for msg in ('ENOTFOUND_suffix', 'reason: connect econnrefused', 'reason: XECONNREFUSED',
                  'request to x failed, reason: ', 'network timeout at: ', 'Idle timeout reached',
                  f'request to {BULK} failed', f'warning: request to {BULK} failed, reason: ',
+                 *(f'request to {BULK} failed, reason: {reason}' for reason in (
+                     'certificate has expired', 'unable to verify the first certificate; if the',
+                     'CA signature digest algorithm too weak', 'path length constraint exceeded')),
                  f'Invalid response body while trying to fetch {BULK}: invalid json')]
 
 
 @pytest.mark.parametrize('message', [
     f'request to {BULK} failed, reason: {reason}' for reason in (
-        'connect ECONNREFUSED 127.0.0.1:443', 'getaddrinfo ENOTFOUND', 'getaddrinfo EAI_AGAIN',
-        'read ECONNRESET', 'connect ETIMEDOUT', 'socket hang up', '', 'connect ENETUNREACH',
+        'connect ECONNREFUSED 127.0.0.1:443', 'getaddrinfo ENOTFOUND certificate', 'socket hang up',
+        'getaddrinfo EAI_AGAIN', 'connect ETIMEDOUT', 'read ECONNRESET', '', 'connect ENETUNREACH',
         'Client network socket disconnected before secure TLS connection was established')
 ] + [f'network timeout at: {BULK}', 'connect ECONNREFUSED', 'getaddrinfo ENOTFOUND',
+     'request to https://registry.npmjs.org/certificate failed, reason: read ECONNRESET',
      f'Invalid response body while trying to fetch {BULK}: Idle timeout reached for host '
      '`registry.npmjs.org:443`'])
 def test_npm_retries_connection_failures(tmp_path, message):
