@@ -496,6 +496,15 @@ command carries the selection as flags: `--include=dev --include=optional
 from no config file for `pnpm audit`, and its workspace filters only from its
 command line.
 
+**The time limit.** An attempt still running after 120 seconds is killed, so a
+registry that accepts the connection and then stalls cannot hold the job:
+npm's own `fetch-timeout` does not cover the TLS handshake. An attempt killed
+before it wrote a whole report is `transient`, with the detail
+`the audit was killed after 120 seconds without a report`. Three killed
+attempts and their pauses take 7 minutes. The limit needs the `timeout`
+command, which GitHub's Linux and Windows runners have and a stock macOS does
+not; without it only the job's `timeout-minutes` ends a stalled attempt.
+
 **Verdicts.** The report and the manager's stderr go to `audit.json` and
 `audit.err` under `$RUNNER_TEMP`, never into the workspace. Each attempt is
 one of five verdicts, printed as
@@ -516,20 +525,20 @@ one of five verdicts, printed as
   statuses. The step retries after 30 seconds, at most 3 attempts in all,
   then fails with `<detail> — the advisory endpoint was still unavailable after 3 attempts`.
 - `unreachable`: any other error report.
-- `unreadable`: `audit.json` is not JSON, the lockfile is missing, the report
-  carries neither an error nor a findings field, or it carries no finding
-  but the manager exited nonzero.
+- `unreadable`: `audit.json` is not JSON and the attempt was not killed, the
+  lockfile is missing, the report carries neither an error nor a findings
+  field, or it carries no finding but the manager exited nonzero.
 
 `unreachable` and `unreadable` fail at once with
 `<detail> — the lockfile was NOT audited, so this run reports nothing about it`.
 `transient`, `unreachable` and `unreadable` print `audit.err` first.
 
-Only an HTTP 429 or 5xx is retried, the registry's own word that it is
-overloaded or failing, and a finding never is. Unlike the Python audit's
-default `retry-on`, a network error that carries no HTTP status
-(`ECONNRESET`, `ETIMEDOUT`, `EAI_AGAIN`, a refused connection) is
-`unreachable` and is not retried: npm 11.13.0's report for a refused
-connection carries a `message` and an `error` but no `statusCode`.
+Only an HTTP 429 or 5xx, the registry's own word that it is overloaded or
+failing, and an attempt killed at its time limit are retried, and a finding
+never is. Unlike the Python audit's default `retry-on`, a network error that
+carries no HTTP status (`ECONNRESET`, `ETIMEDOUT`, `EAI_AGAIN`, a refused
+connection) is `unreachable` and is not retried: npm 11.13.0's report for a
+refused connection carries a `message` and an `error` but no `statusCode`.
 
 **The output filter.** Everything these steps print that comes from the
 lockfile or a manager, every package name, version, title, range, error

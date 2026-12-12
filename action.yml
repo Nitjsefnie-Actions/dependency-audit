@@ -380,10 +380,15 @@ runs:
             exit 1
           fi
         fi
+        # npm's fetch-timeout does not end a stalled TLS handshake. A stock macOS has no timeout.
+        limit=()
+        if command -v timeout > /dev/null; then
+          limit=(timeout 120)
+        fi
         attempt=1
         while :; do
           code=0
-          "${audit[@]}" > "$RUNNER_TEMP/audit.json" 2> "$RUNNER_TEMP/audit.err" || code=$?
+          "${limit[@]}" "${audit[@]}" > "$RUNNER_TEMP/audit.json" 2> "$RUNNER_TEMP/audit.err" || code=$?
           verdict=0
           node "$DEPENDENCY_AUDIT_ACTION_PATH/lockfile_audit.mjs" "$DEPENDENCY_AUDIT_MANAGER" "$attempt" "$code" "$RUNNER_TEMP" \
             || verdict=$?

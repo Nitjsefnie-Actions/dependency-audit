@@ -2,7 +2,7 @@
 import json
 
 import pytest
-from _action_harness import CLEAN, _run_action
+from _action_harness import _TIME_FUNCTIONS, CLEAN, _run_action
 
 NPM = ('npm audit --json --package-lock-only --offline=false --include=dev --include=optional'
        ' --include=peer --workspaces=null')
@@ -28,6 +28,7 @@ CONFIG = (0, 'null\n', '')
 CLEAN_LINE = 'clean — no known vulnerability of severity low or above'
 NOT_AUDITED = ' — the lockfile was NOT audited, so this run reports nothing about it'
 UNAVAILABLE = ' — the advisory endpoint was still unavailable after 3 attempts'
+KILLED = 'the audit was killed after 120 seconds without a report'
 HOSTILE = 'x::error::y%0Az\nw: v'
 HOSTILE_PRINTED = 'x??error??y?0Az?w? v'
 LODASH = 'lodash high: Command Injection in lodash (vulnerable <4.17.21'
@@ -354,18 +355,26 @@ def test_npm_retries_only_a_429_or_5xx_status(tmp_path, status, transient):
     assert f'exited 1: {verdict}' in attempt_lines(run)[0]
 
 
-@pytest.mark.parametrize('manager', ['npm', 'pnpm'])
-def test_three_transient_attempts_sleep_30_seconds_twice_then_fail(tmp_path, manager):
-    status, stderr = (503, ['npm warn audit 503']) if manager == 'npm' else (429, [])
-    run = (run_npm(tmp_path, *[(1, npm_http(503), 'npm warn audit 503\n')] * 3) if manager == 'npm'
-           else run_pnpm(tmp_path, *[(1, pnpm_http(429), '')] * 3))
+@pytest.mark.parametrize('manager, reply, code, detail', [
+    ('npm', (1, npm_http(503), 'npm warn x\n'), 1, 'the advisory endpoint answered 503'),
+    ('pnpm', (1, pnpm_http(429), ''), 1, 'the advisory endpoint answered 429'),
+    ('npm', ('0@121', '{"cut', 'npm warn x\n'), 124, KILLED),
+    ('pnpm', ('0@121', '', ''), 124, KILLED)])
+def test_three_transient_attempts_fail(tmp_path, manager, reply, code, detail):
+    run = (run_npm if manager == 'npm' else run_pnpm)(tmp_path, *[reply] * 3)
     command = NPM if manager == 'npm' else PNPM
-    assert (run.returncode, run.sleeps) == (1, [30, 30])
+    assert (run.returncode, run.sleeps, run.timeouts) == (1, [30, 30], [120] * 3)
     assert run.stdout.splitlines() == ['12.23.0'] * (manager == 'pnpm') + [
         line for attempt in (1, 2, 3) for line in (
-            f'attempt {attempt} of 3, {command} exited 1: transient — the advisory endpoint'
-            f' answered {status}', *stderr)] + [
-                f'the advisory endpoint answered {status}' + UNAVAILABLE]
+            f'attempt {attempt} of 3, {command} exited {code}: transient — {detail}',
+            *reply[2].splitlines())] + [detail + UNAVAILABLE]
+
+
+def test_a_runner_without_the_timeout_command_audits_with_no_limit(tmp_path, monkeypatch):
+    monkeypatch.setattr('_action_harness._TIME_FUNCTIONS',
+                        _TIME_FUNCTIONS + 'command() { [ "$*" != "-v timeout" ]; }\n')
+    run = run_npm(tmp_path, (0, npm_report(), ''))
+    assert (run.returncode, run.timeouts) == (0, []), run.stdout + run.stderr
 
 
 # --- pnpm's verdicts (item 5), and both managers' first-attempt endings. ---
@@ -418,14 +427,15 @@ MINIMIST = pnpm_advisory('minimist', 'Prototype Pollution', '<1.2.6', '>=1.2.6',
                          'GHSA-vh95-rmgr-6w4m')
 
 
-# Each advisory is listed and counted, in the singular for one, and wins over exit 0.
+# Each advisory is listed and counted (one in the singular) and wins over exit 0 and a kill (124).
 @pytest.mark.parametrize('manager, report, code, printed', [
     ('npm', npm_report(npm_entry('lodash', 'high'), QS, {
         'name': 'app', 'severity': 'high', 'via': ['lodash'], 'range': '*'}, INFO), 0,
      ['3 vulnerable packages of severity low or above', f'  {LODASH}) {LODASH_GHSA}',
       '  qs low: Prototype Pollution in qs (vulnerable >=6.0.0 <6.2.4) GHSA-gqgv-6jq5-jjj9']),
-    ('npm', npm_report(npm_entry('lodash', 'high')), 1,
-     ['1 vulnerable package of severity low or above', f'  {LODASH}) {LODASH_GHSA}']),
+    *(('npm', npm_report(npm_entry('lodash', 'high')), code,
+       ['1 vulnerable package of severity low or above', f'  {LODASH}) {LODASH_GHSA}'])
+      for code in (1, 124)),
     ('pnpm', pnpm_report(pnpm_advisory(), MINIMIST, None), 0,
      ['3 advisory findings', f'  {LODASH}, patched >=4.17.21) {LODASH_GHSA}',
       '  minimist high: Prototype Pollution (vulnerable <1.2.6, patched >=1.2.6)'
