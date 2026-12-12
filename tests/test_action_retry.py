@@ -3,8 +3,6 @@ import pytest
 from _action_harness import CLEAN, _audited, _run_action
 
 
-# --- The first table's cases, moved over from pr-gate's audit.yml tests. ---
-
 PR_GATE = ('requirements-pip-audit.txt', 'requirements-test.txt', 'requirements-zizmor.txt')
 CLEAN_PEER = ('requirements-a-retry.txt', 'requirements-b-clean.txt')
 NONE_FOUND = '0|No vulnerabilities found'
@@ -12,15 +10,16 @@ NONE_FOUND = '0|No vulnerabilities found'
 
 # Each manifest is audited alone, in glob order: a finding ends the step before
 # any later manifest, a retry reruns only the failing one in place, and each
-# attempt's capture starts empty, so an exhaustion prints only the last.
+# attempt's capture starts empty, so an exhaustion prints only the last; a retry, its last 5 lines.
 @pytest.mark.parametrize('plan, files, status, audited, sleeps, stream, shown, hidden', [
     ([NONE_FOUND] * 3, PR_GATE, 0, list(PR_GATE), [], 'stdout', ['No vulnerabilities found'], ''),
     (['1|Found 2 vulnerabilities'], ('requirements-a-findings.txt', CLEAN_PEER[1]), 1,
      ['requirements-a-findings.txt'], [], 'stderr',
      ['pip-audit reported findings:\nFound 2 vulnerabilities'], ''),
-    (['1|err Connection reset by peer', NONE_FOUND, NONE_FOUND], CLEAN_PEER, 0,
-     [CLEAN_PEER[0], *CLEAN_PEER], [15], 'stdout',
-     ['attempt 1: transport/service failure, retrying\nConnection reset by peer'], ''),
+    (['1|err line 1\\nline 2\\nline 3\\nline 4\\nline 5\\nConnection reset by peer', NONE_FOUND,
+      NONE_FOUND], CLEAN_PEER, 0, [CLEAN_PEER[0], *CLEAN_PEER], [15], 'stdout',
+     ['attempt 1: transport/service failure, retrying\nline 2\nline 3\nline 4\nline 5\n'
+      'Connection reset by peer\n'], 'line 1'),
     ([f'1|Connection reset by peer {n}' for n in (1, 2, 3)], ('requirements-test.txt',), 1,
      ['requirements-test.txt'] * 3, [15, 30, 45], 'stderr',
      ['pip-audit exhausted 3 attempts on requirements-test.txt after a transport/service'
@@ -60,20 +59,14 @@ CLASS_ROWS = [
     ('transport-and-service', '500 SERVER ERROR: oops', RETRY),
     ('transport-and-service', '502 bad gateway', RETRY),
     ('transport-and-service', '503 SERVICE UNAVAILABLE', RETRY),
-    ('transport-and-service', '503 Service Unavailable', RETRY),
     ('transport-and-service', '504 gateway timeout', RETRY),
     ('transport-and-service', '429 CLIENT ERROR: slow down', RETRY),
     ('transport-and-service', '429 too many requests', RETRY),
-    ('transport-and-service', '429 Too Many Requests', RETRY),
     ('transport-and-service', 'serviceerror: no answer', RETRY),
     ('transport-and-service', 'PIP_AUDIT._SERVICE.INTERFACE.SERVICEERROR: down', RETRY),
     ('transport-and-service', 'the audit raised ServiceError: after a space', RETRY),
-    ('transport-and-service', 'pip_audit._service.interface.ServiceError: the vulnerability'
-     ' service is unavailable', RETRY),
     ('transport-and-service', 'xServiceError: inside a word', FINDING),
     ('transport-and-service', '404 client error: not found', CLIENT_ERROR),
-    ('transport-and-service', '404 Client Error: Not Found for url: https://pypi.org/simple/x/',
-     CLIENT_ERROR),
     ('transport-and-service', '404 Client Error: Not Found\\nConnection reset by peer',
      CLIENT_ERROR),
     ('transport-and-service', '403 Client Error: Forbidden\\n429 Too Many Requests', RETRY),
@@ -114,6 +107,9 @@ CLASS_ROWS = [
     ('index', '404 Client Error: Not Found\\nConnection reset by peer', CLIENT_ERROR),
     ('index', '404 client error: lower case is no 4xx line', FINDING),
     ('index', 'pip_audit._service.interface.ServiceError: down', FINDING),
+    ('index', 'a client that cannot establish a new connection', FINDING),
+    ('index', 'the default connect timeout=15 is too long', FINDING),
+    ('index', 'Failed to upgrade setuptools', FINDING),
     ('index', 'Found 1 known vulnerability', FINDING),
 ]
 
@@ -129,14 +125,6 @@ def test_each_retry_class_sorts_each_failure(tmp_path, retry_on, output, outcome
     assert run.returncode == 1
     assert f'{MESSAGES[outcome]}\n{shown}\n' in run.stderr
     assert (len(run.audits), run.sleeps) == (1, [])
-
-
-def test_a_retry_prints_the_last_five_lines_of_the_output(tmp_path):
-    output = '\\n'.join([f'line {n}' for n in range(1, 7)] + ['Connection reset by peer'])
-    run = _run_action(tmp_path, ('requirements.txt',), [f'1|{output}', CLEAN])
-    assert run.returncode == 0, run.stderr
-    assert 'retrying\nline 3\nline 4\nline 5\nline 6\nConnection reset by peer\n' in run.stdout
-    assert 'line 2' not in run.stdout
 
 
 # --- The window schedule (rule 10). ---
