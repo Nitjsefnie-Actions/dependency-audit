@@ -27,7 +27,8 @@
         4.02,
         61.92,
         87.09,
-        124.8
+        124.8,
+        168.9
       ],
       "tests/test_manifest_sources.py": [
         92.2,
@@ -102,18 +103,21 @@
         4.5,
         8.32,
         11.06,
-        14.23
+        14.23,
+        18.61
       ],
       "tests/test_action_javascript.py": [
         23.7,
         16.45,
-        30.0
+        30.0,
+        45.99
       ],
       "tests/test_action_retry.py": [
         20.73,
         14.09,
         65.25,
-        89.57
+        89.57,
+        156.95
       ],
       "tests/test_manifest_sources.py": [
         198.78
@@ -137,14 +141,16 @@
       "tests/test_action_javascript.py": [
         50.54,
         78.27,
-        106.65
+        106.65,
+        154.0
       ],
       "tests/test_action_retry.py": [
         55.22,
         75.96,
         111.52,
         208.67,
-        302.67
+        302.67,
+        453.47
       ],
       "tests/test_manifest_sources.py": [
         241.92,
@@ -175,7 +181,8 @@
         75.05,
         54.49,
         105.78,
-        228.32
+        228.32,
+        326.42
       ],
       "tests/test_manifest_sources.py": [
         135.9,
