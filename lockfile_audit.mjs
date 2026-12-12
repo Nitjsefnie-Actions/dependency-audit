@@ -90,8 +90,12 @@ function audit(manager, attempt, code, directory) {
   } catch {
     report = undefined;
   }
+  // action.yml runs the audit under `timeout 120`, which exits 124 when it kills it.
+  const missing = code === '124'
+    ? ['transient', 'the audit was killed after 120 seconds without a report']
+    : ['unreadable', 'the audit produced no JSON report'];
   const [verdict, detail, listing] = report === undefined
-    ? ['unreadable', 'the audit produced no JSON report']
+    ? missing
     : (manager === 'npm' ? npmVerdict : pnpmVerdict)(report, code);
   console.log(`attempt ${attempt} of ${ATTEMPTS}, ${COMMANDS[manager]} exited ${code}: ${verdict} — ${detail}`);
   if (verdict === 'clean') return 0;
