@@ -69,7 +69,9 @@ case ${0##*/} in
     fi
     cat "$JS_PLANS/$tool-$call.out"
     cat "$JS_PLANS/$tool-$call.err" >&2
-    exit "$(cat "$JS_PLANS/$tool-$call.status")"
+    IFS=@ read -r status duration < "$JS_PLANS/$tool-$call.status"
+    printf '%s\n' "${duration:-0}" > "$CALL_DURATION"
+    exit "$status"
     ;;
   python)
     if [ "$1" = -I ] && [ "$2" != -m ]; then
