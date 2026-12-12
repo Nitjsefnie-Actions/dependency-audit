@@ -35,6 +35,9 @@ function printFiltered(path) {
 }
 
 function npmTransportFailure(message) {
+  // A certificate the runner rejects is rejected on every attempt. getaddrinfo's reason holds a hostname.
+  if (/^request to \S+ failed, reason: (?!getaddrinfo ).*(?:certificate|signature digest algorithm|path length constraint)/
+    .test(message)) return false;
   // When every address fails, npm can leave the reason empty.
   return /^request to https?:\/\/\S+ failed, reason:(?: |$)/.test(message)
     || /^network timeout at: https?:\/\/\S+$/.test(message)
