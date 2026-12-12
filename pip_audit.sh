@@ -158,12 +158,13 @@ audit_local_pair() {
     pip_audit --vulnerability-service osv --no-deps --disable-pip --requirement "$derived"
 }
 classify() {
+  local transport='connection (aborted|reset|error)|read timed out|temporary failure in name resolution|failed to establish a new connection|failed to resolve .*\(\[errno|\(connect timeout='
   case $DEPENDENCY_AUDIT_RETRY_ON in
     transport-and-service)
       if grep -qiE '4[0-9][0-9] Client Error' "$out" \
           && ! grep -qiE '429 (Client Error|Too Many Requests)' "$out"; then
         verdict=client-error
-      elif grep -qiE 'connection (aborted|reset|error)|read timed out|temporary failure in name resolution' "$out" \
+      elif grep -qiE "$transport" "$out" \
           || grep -qiE 'Could not connect to (PyPI|OSV).*vulnerability feed' "$out" \
           || grep -qiE '(^|[[:space:]])[[:alnum:]_.]*SSLError:' "$out" \
           || grep -qiE '5[0-9][0-9] Server Error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout|429 (Client Error|Too Many Requests)' "$out" \
@@ -174,7 +175,7 @@ classify() {
       fi
       ;;
     transport)
-      if grep -qiE 'connection (aborted|reset|error)|read timed out|temporary failure in name resolution' "$out"; then
+      if grep -qiE "$transport" "$out"; then
         verdict=retry
       else
         verdict=finding
