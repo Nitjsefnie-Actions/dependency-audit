@@ -98,7 +98,7 @@ inputs:
   node-version:
     description: The Node actions/setup-node sets up when npm or pnpm is listed.
     required: false
-    default: '24.22.3'
+    default: '24.24.0'
   pnpm-version:
     description: The pnpm release corepack installs when pnpm is listed.
     required: false
