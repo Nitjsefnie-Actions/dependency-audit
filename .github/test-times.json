@@ -45,7 +45,8 @@
       ],
       "tests/test_action_install.py": [
         1.63,
-        11.75
+        11.75,
+        14.72
       ],
       "tests/test_action_javascript.py": [
         8.24,
@@ -123,7 +124,8 @@
         156.95
       ],
       "tests/test_manifest_sources.py": [
-        198.78
+        198.78,
+        280.0
       ]
     },
     "windows-latest / Python 3.14": {
