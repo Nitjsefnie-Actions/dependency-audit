@@ -57,7 +57,7 @@ jobs:
           sdist-wheels-for: ''
           ignore-vulns: ''
           ecosystems: 'python'
-          node-version: '24.22.3'
+          node-version: '24.24.0'
           pnpm-version: '12.23.0'
 ```
 
@@ -112,7 +112,7 @@ The example column names the consumers that set a non-default value.
 | `sdist-wheels-for` | `''` | Patterns, as in `manifests`, naming the manifests whose audit takes the `sdist-wheels` packages only from those wheels. | `'backend/requirements.txt requirements-test.txt'` (claudit) |
 | `ignore-vulns` | `''` | Advisory ids to ignore, separated by spaces or newlines. Text from `#` to the end of a line is a comment. Each id becomes `--ignore-vuln <id>` on every invocation. | none in use |
 | `ecosystems` | `'python'` | The audits to run, separated by spaces or newlines, each at most once: `python` (pip-audit, as [The install](#the-install), [What is audited](#what-is-audited) and [Retries](#retries) describe), `npm` (the workspace's `package-lock.json`) and `pnpm` (the workspace's `pnpm-lock.yaml`), never both `npm` and `pnpm`. | `'python npm'` (docs-hub) |
-| `node-version` | `'24.22.3'` | The Node that `actions/setup-node` sets up when `npm` or `pnpm` is listed; npm runs as the release that Node bundles. `pnpm` needs a Node that ships corepack, 24 or earlier: Node 25.0.0 stopped distributing it. | none in use |
+| `node-version` | `'24.24.0'` | The Node that `actions/setup-node` sets up when `npm` or `pnpm` is listed; npm runs as the release that Node bundles. `pnpm` needs a Node that ships corepack, 24 or earlier: Node 25.0.0 stopped distributing it. | none in use |
 | `pnpm-version` | `'12.23.0'` | The pnpm release corepack installs when `pnpm` is listed. A `package.json` whose `packageManager` names another release needs this set to match: under corepack pnpm never switches releases, so it refuses to run unless the workspace sets `pmOnFail` (or `devEngines.packageManager.onFail`) to `warn` or `ignore`, which lets the pinned release run anyway. | none in use |
 
 `only-binary`, `require-hashes`, `project` and `pyproject-extras` take only
