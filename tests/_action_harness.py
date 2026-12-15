@@ -26,8 +26,8 @@ ACTION = yaml.safe_load((ROOT / 'action.yml').read_text(encoding='utf-8'))
 
 # One double for every executable, told apart by the name it runs under. A
 # JavaScript tool logs each call's directory and pins, then replays the call-th
-# status, stdout and stderr files of its plan. Any other modelled call appends
-# "$*" to its tool's log and to the shared sequence log,
+# status ("hang" sleeps for real), stdout and stderr files of its plan. Any other
+# call appends "$*" to its tool's log and the sequence log,
 # then replays the call-th "status|payload" line of its tool's plan: status
 # "N@S" runs S seconds of fake time (the timeout fake counts it when it wraps
 # the call), and "hang" runs until a timeout kills it. A payload prefixed "err " goes to
@@ -70,6 +70,7 @@ case ${0##*/} in
     cat "$JS_PLANS/$tool-$call.out"
     cat "$JS_PLANS/$tool-$call.err" >&2
     IFS=@ read -r status duration < "$JS_PLANS/$tool-$call.status"
+    [ "$status" != hang ] || exec sleep 600
     printf '%s\n' "${duration:-0}" > "$CALL_DURATION"
     exit "$status"
     ;;

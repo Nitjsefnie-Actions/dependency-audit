@@ -382,11 +382,16 @@ def test_three_transient_attempts_fail(tmp_path, manager, reply, code, detail):
             *reply[2].splitlines())] + [detail + UNAVAILABLE]
 
 
-def test_a_runner_without_the_timeout_command_audits_with_no_limit(tmp_path, monkeypatch):
+def test_without_the_timeout_command_node_kills_a_stalled_attempt(tmp_path, monkeypatch):
     monkeypatch.setattr('_action_harness._TIME_FUNCTIONS',
                         _TIME_FUNCTIONS + 'command() { [ "$*" != "-v timeout" ]; }\n')
-    run = run_npm(tmp_path, (0, npm_report(), ''))
-    assert (run.returncode, run.timeouts) == (0, []), run.stdout + run.stderr
+    # Node fires a 120-second timer after 10 seconds and any other at once.
+    (tmp_path / 'timers.mjs').write_text(
+        'globalThis.setTimeout = ((t) => (f, ms) => t(f, ms === 120e3 ? 1e4 : 0))(setTimeout);\n')
+    monkeypatch.setenv('NODE_OPTIONS', f'--import={(tmp_path / "timers.mjs").as_uri()}')
+    run = run_npm(tmp_path, ('hang', '', ''), (1, npm_http(503), ''), (0, npm_report(), ''))
+    assert (run.returncode, run.sleeps, run.timeouts) == (0, [30, 30], []), run.stdout
+    assert f'exited 124: transient — {KILLED}\nattempt 2 of 3, {NPM} exited 1:' in run.stdout
 
 
 # --- pnpm's verdicts (item 5), and both managers' first-attempt endings. ---

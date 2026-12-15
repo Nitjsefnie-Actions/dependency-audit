@@ -1,7 +1,10 @@
 // action.yml's JavaScript audit: `node lockfile_audit.mjs npm|pnpm ATTEMPT EXIT DIRECTORY`
 // classifies one attempt's DIRECTORY/audit.json, prints its verdict and exits 0 (clean),
-// 1 (failed) or 75 (transient, retried by action.yml); `filter FILE` prints FILE filtered.
+// 1 (failed) or 75 (transient, retried by action.yml); `filter FILE` prints FILE filtered;
+// `limit SECONDS COMMAND...` runs COMMAND and kills it after SECONDS, exiting 124 as `timeout` does.
+import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { constants } from 'node:os';
 import { join } from 'node:path';
 
 const ATTEMPTS = 3;
@@ -93,7 +96,7 @@ function audit(manager, attempt, code, directory) {
   } catch {
     report = undefined;
   }
-  // action.yml runs the audit under `timeout 120`, which exits 124 when it kills it.
+  // action.yml runs the audit under `timeout 120` or `limit 120`, which exit 124 when they kill it.
   const missing = code === '124'
     ? ['transient', 'the audit was killed after 120 seconds without a report']
     : ['unreadable', 'the audit produced no JSON report'];
@@ -116,10 +119,29 @@ function audit(manager, attempt, code, directory) {
   return 1;
 }
 
+function limit(seconds, command, ...args) {
+  // Kill the whole tree, as `timeout` kills its group; on POSIX, via a group of its own.
+  const windows = process.platform === 'win32';
+  const child = spawn(command, args, { stdio: 'inherit', detached: !windows });
+  let killed = false;
+  const timer = setTimeout(() => {
+    killed = true;
+    if (windows) spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore' });
+    else process.kill(-child.pid, 'SIGTERM');
+  }, Number(seconds) * 1000);
+  // Reaping the child runs this at once, so no timer fires once the group is gone.
+  child.on('exit', (code, signal) => {
+    clearTimeout(timer);
+    process.exitCode = killed ? 124 : code ?? 128 + constants.signals[signal];
+  });
+}
+
 // exitCode rather than exit(), which can cut off output still queued on a Windows pipe.
 const [mode, ...rest] = process.argv.slice(2);
 if (mode === 'filter') {
   printFiltered(rest[0]);
+} else if (mode === 'limit') {
+  limit(...rest);
 } else {
   process.exitCode = audit(mode, ...rest);
 }
