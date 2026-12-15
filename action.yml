@@ -380,8 +380,9 @@ runs:
             exit 1
           fi
         fi
-        # npm's fetch-timeout does not end a stalled TLS handshake. A stock macOS has no timeout.
-        limit=()
+        # npm's fetch-timeout does not end a stalled TLS handshake. A stock macOS has no timeout,
+        # so there node kills the attempt, run through bash, which finds npm as the step does.
+        limit=(node "$DEPENDENCY_AUDIT_ACTION_PATH/lockfile_audit.mjs" limit 120 "$BASH" -c '"$@"' bash)
         if command -v timeout > /dev/null; then
           limit=(timeout 120)
         fi

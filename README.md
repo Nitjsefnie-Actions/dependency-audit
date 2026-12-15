@@ -506,9 +506,10 @@ registry that accepts the connection and then stalls cannot hold the job:
 npm's own `fetch-timeout` does not cover the TLS handshake. An attempt killed
 before it wrote a whole report is `transient`, with the detail
 `the audit was killed after 120 seconds without a report`. Three killed
-attempts and their pauses take 7 minutes. The limit needs the `timeout`
-command, which GitHub's Linux and Windows runners have and a stock macOS does
-not; without it only the job's `timeout-minutes` ends a stalled attempt.
+attempts and their pauses take 7 minutes. The `timeout` command enforces the
+limit where the runner has one, as GitHub's Linux and Windows runners do; on a
+runner without it, such as a stock macOS, the action's own Node script kills
+the attempt instead.
 
 **Verdicts.** The report and the manager's stderr go to `audit.json` and
 `audit.err` under `$RUNNER_TEMP`, never into the workspace. Each attempt is
