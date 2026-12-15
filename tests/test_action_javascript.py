@@ -113,8 +113,7 @@ def run_pnpm(tmp_path, *attempts, corepack=INSTALLED, version=VERSION, config=CO
 
 
 def calls(run):
-    return [line for line in run.sequence
-            if line.split(':')[0] in ('npm', 'pnpm', 'corepack')]
+    return [line for line in run.sequence if line.split(':')[0] in ('npm', 'pnpm', 'corepack')]
 
 
 def attempt_lines(run):
@@ -179,8 +178,7 @@ def test_the_npm_audit_runs_whatever_the_python_audit_did(tmp_path, python_fails
     reply = ((1, npm_report(npm_entry('lodash', 'high')), '') if npm_fails
              else (0, npm_report(), ''))
     run = _run_action(tmp_path, ('requirements.txt',), plan,
-                      js_plans={'npm': [WORKSPACE_UNSET, reply]},
-                      ecosystems='python npm')
+                      js_plans={'npm': [WORKSPACE_UNSET, reply]}, ecosystems='python npm')
     assert run.outcomes[PIP_STEP] == ('failure' if python_fails else 'success')
     assert run.outcomes['Set up Node'] == 'success'
     assert run.outcomes[AUDIT_STEP] == ('failure' if npm_fails else 'success')
@@ -232,9 +230,8 @@ def test_corepack_installs_the_pnpm_version_input_after_one_retry(tmp_path):
     run = run_pnpm(tmp_path, (0, pnpm_report(), ''),
                    corepack=[(0, '', ''), (1, '', ''), (0, '', '')], pnpm_version='11.0.1')
     assert (run.returncode, run.sleeps) == (0, [10]), run.stdout
-    assert calls(run) == ['corepack: enable', 'corepack: install --global pnpm@11.0.1',
-                          'corepack: install --global pnpm@11.0.1', 'pnpm: --version',
-                          'pnpm: config get audit --json', 'pnpm: audit --json']
+    assert calls(run) == ['corepack: enable'] + ['corepack: install --global pnpm@11.0.1'] * 2 + [
+        'pnpm: --version', 'pnpm: config get audit --json', 'pnpm: audit --json']
 
 
 def test_pnpm_version_output_is_filtered_and_its_failure_stops_the_job(tmp_path):
@@ -242,8 +239,7 @@ def test_pnpm_version_output_is_filtered_and_its_failure_stops_the_job(tmp_path)
     refusal = f'ERR_PNPM_BAD_PM_VERSION {HOSTILE}\n'
     run = run_pnpm(tmp_path, version=(1, '::warning::out\n', refusal))
     assert (run.returncode, run.failed_step, run.stderr) == (1, 5, '')
-    assert run.stdout.splitlines() == ['??warning??out', 'ERR_PNPM_BAD_PM_VERSION x??error??y?0Az',
-                                       'w? v']
+    assert run.stdout == '??warning??out\nERR_PNPM_BAD_PM_VERSION x??error??y?0Az\nw? v\n'
     assert run.outcomes[AUDIT_STEP] == 'skipped'
 
 
@@ -313,7 +309,6 @@ def test_the_reports_stay_out_of_the_workspace(tmp_path):
 # --- npm's verdicts (item 5). ---
 
 NO_FIELD = 'unreadable — the report carried neither an error nor a vulnerabilities field'
-
 
 NPM_FIRST_ATTEMPT = [
     ((0, npm_report(), ''), CLEAN_LINE),
@@ -396,16 +391,14 @@ def test_a_runner_without_the_timeout_command_audits_with_no_limit(tmp_path, mon
 
 # --- pnpm's verdicts (item 5), and both managers' first-attempt endings. ---
 
+PNPM_NO_FIELD = 'unreadable — the report carried neither an error nor an advisories field'
 PNPM_FIRST_ATTEMPT = [
     ((0, pnpm_report(), ''), CLEAN_LINE),
     ((1, pnpm_report(), ''),
      'unreadable — the report carried an empty advisories map but pnpm exited 1'),
     ((1, PNPM_NO_LOCKFILE, ''), 'unreadable — the workspace has no pnpm-lock.yaml'),
     ((1, '', ' ERROR  Unknown option\n'), 'unreadable — the audit produced no JSON report'),
-    ((0, '{"actions": []}', ''),
-     'unreadable — the report carried neither an error nor an advisories field'),
-    ((0, '{"advisories": []}', ''),
-     'unreadable — the report carried neither an error nor an advisories field'),
+    *(((0, text, ''), PNPM_NO_FIELD) for text in ('{"actions": []}', '{"advisories": []}')),
     ((1, pnpm_http(404), ''), f'unreachable — {pnpm_http_printed(404)}'),
     ((1, pnpm_http(503, 403), ''),
      f'unreachable — {pnpm_http_printed(503)}. {pnpm_http_printed(403)}'),
