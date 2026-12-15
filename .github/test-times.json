@@ -77,11 +77,13 @@
       "tests/test_action_install.py": [
         4.12,
         1.87,
-        12.51
+        12.51,
+        16.13
       ],
       "tests/test_action_javascript.py": [
         28.68,
-        39.95
+        39.95,
+        50.8
       ],
       "tests/test_action_retry.py": [
         22.49,
