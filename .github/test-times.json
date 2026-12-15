@@ -19,7 +19,8 @@
       "tests/test_action_javascript.py": [
         9.1,
         19.28,
-        27.19
+        27.19,
+        39.68
       ],
       "tests/test_action_retry.py": [
         11.3,
