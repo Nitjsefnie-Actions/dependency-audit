@@ -9,7 +9,7 @@ import { join } from 'node:path';
 
 const ATTEMPTS = 3;
 const COMMANDS = {
-  npm: 'npm audit --json --package-lock-only --offline=false --include=dev --include=optional --include=peer --workspaces=null',
+  npm: 'npm audit --json --package-lock-only --offline=false --ignore-scripts=true --include=dev --include=optional --include=peer --workspaces=null',
   pnpm: 'pnpm audit --json',
 };
 

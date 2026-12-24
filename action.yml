@@ -346,7 +346,7 @@ runs:
         pnpm_config_merge_git_branch_lockfiles: 'false'
       # lockfile_audit.mjs exits 75 for an attempt worth retrying.
       run: |
-        audit=(npm audit --json --package-lock-only --offline=false --include=dev --include=optional --include=peer --workspaces=null)
+        audit=(npm audit --json --package-lock-only --offline=false --ignore-scripts=true --include=dev --include=optional --include=peer --workspaces=null)
         # A copy of the lockfile outside the workspace is audited, so no workspace .npmrc or
         # pnpm-workspace.yaml can route, skip or narrow it; the runner's own config still applies.
         scratch=$(mktemp -d "$RUNNER_TEMP/lockfile-audit.XXXXXX")

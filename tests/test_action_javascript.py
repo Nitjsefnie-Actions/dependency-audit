@@ -4,8 +4,8 @@ import json
 import pytest
 from _action_harness import _TIME_FUNCTIONS, CLEAN, _run_action
 
-NPM = ('npm audit --json --package-lock-only --offline=false --include=dev --include=optional'
-       ' --include=peer --workspaces=null')
+NPM = ('npm audit --json --package-lock-only --offline=false --ignore-scripts=true'
+       ' --include=dev --include=optional --include=peer --workspaces=null')
 WORKSPACE_GET = 'npm config get workspace --workspaces=null'
 WORKSPACE_UNSET = (0, '\n', '')
 PNPM = 'pnpm audit --json'

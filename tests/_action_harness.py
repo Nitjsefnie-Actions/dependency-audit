@@ -38,8 +38,8 @@ case ${0##*/} in
   npm | pnpm | corepack)
     tool=${0##*/}
     case "$tool $*" in
-      'npm audit --json --package-lock-only --offline=false --include=dev '\
-'--include=optional --include=peer --workspaces=null' \
+      'npm audit --json --package-lock-only --offline=false '\
+'--ignore-scripts=true --include=dev --include=optional --include=peer --workspaces=null' \
           | 'npm config get workspace --workspaces=null' | 'pnpm audit --json' | 'pnpm --version' \
           | 'pnpm config get audit --json' \
           | 'corepack enable' | 'corepack install --global pnpm@'* \
