@@ -443,7 +443,7 @@ third.
 - npm: nothing is installed. `package.json`, `package-lock.json` and
   `npm-shrinkwrap.json` are copied, each when present, and the npm that
   `node-version` bundles runs
-  `npm audit --json --package-lock-only --offline=false --include=dev --include=optional --include=peer --workspaces=null`
+  `npm audit --json --package-lock-only --offline=false --ignore-scripts=true --include=dev --include=optional --include=peer --workspaces=null`
   on the copy, which audits the lockfile without installing it. Before it,
   `npm config get workspace --workspaces=null` runs on the copy: npm refuses
   that command while the runner's configuration names a `workspace`, and no
@@ -485,6 +485,8 @@ outranks the runner's config files:
 `offline=true` in the runner's npmrc or environment would otherwise make npm
 skip the advisory request and report clean, and an uppercase
 `NPM_CONFIG_OFFLINE` later in the environment overrides a lowercase pin.
+`--ignore-scripts=true` is there too, because an uppercase
+`NPM_CONFIG_IGNORE_SCRIPTS` overrides its pin the same way.
 
 The lockfile must therefore sit at the workspace root, the directory the job
 checked out: only the files named above are copied from there, so a lockfile
