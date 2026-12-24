@@ -207,7 +207,6 @@ def test_the_sdist_wheel_build_precedes_every_audit_and_retries_as_the_install(t
 
 
 def test_no_sdist_wheels_builds_nothing_and_sets_no_pip_environment(tmp_path):
-    run = _run_action(tmp_path, ('requirements.txt',), [CLEAN],
-                      sdist_wheels_for='requirements.txt')
+    run = _run_action(tmp_path, ('requirements.txt',), [CLEAN], sdist_wheels_for='requirements.txt')
     assert (run.returncode, len(run.pips)) == (0, 1), run.stderr
     assert run.audit_env == ['PIP_FIND_LINKS=unset PIP_ONLY_BINARY=unset']
