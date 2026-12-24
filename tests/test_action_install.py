@@ -6,8 +6,7 @@ from _action_harness import CLEAN, INSTALLED, _run_action
 # --- The install (rules 1 to 3). ---
 
 @pytest.mark.parametrize('inputs, options', [
-    ({}, []),
-    ({'only_binary': 'true'}, ['--only-binary=:all:']),
+    ({}, []), ({'only_binary': 'true'}, ['--only-binary=:all:']),
     ({'require_hashes': 'true'}, ['--require-hashes']),
     ({'require_hashes': 'true', 'only_binary': 'true',
       'pip_audit_requirements': 'requirements/pip-audit.txt'},
@@ -27,8 +26,7 @@ def test_the_install_reads_the_pip_audit_manifest_with_the_chosen_options(
 @pytest.mark.parametrize('plan, installs, sleeps, status', [
     (('3|err down', '3|err down', INSTALLED), 3, [1, 2], 0),
     (['3|err down'] * 12, 9, [1, 2, 4, 8, 16, 32, 64, 128], 3),
-    (['3@299|err down', INSTALLED], 2, [1], 0),
-    (['3@300|err down', INSTALLED], 1, [], 3),
+    (['3@299|err down', INSTALLED], 2, [1], 0), (['3@300|err down', INSTALLED], 1, [], 3),
     (['3@40|err down'] * 7, 6, [1, 2, 4, 8, 16], 3)])
 def test_whole_command_retries_with_doubling_pauses_within_300_seconds(
         tmp_path, plan, installs, sleeps, status):

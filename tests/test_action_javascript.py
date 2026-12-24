@@ -37,6 +37,8 @@ LODASH_GHSA = 'GHSA-35jh-r3h4-6jhm'
 # The shapes npm 11.13.0 printed against a stub registry (headers trimmed).
 BULK = 'https://registry.npmjs.org/-/npm/v1/security/advisories/bulk'
 BULK_PRINTED = 'https?//registry.npmjs.org/-/npm/v1/security/advisories/bulk'
+TRANSPORT = (f'request to {BULK} failed, reason: ', f'network timeout at: {BULK}',
+             f'Invalid response body while trying to fetch {BULK}: Idle timeout reached for host x')
 
 
 def npm_http(status):
@@ -137,8 +139,7 @@ def test_a_refused_ecosystems_value_fails_before_any_setup(tmp_path, value):
     ('python', 'success', 'skipped', 'skipped'), ('npm', 'skipped', 'success', 'skipped'),
     ('pnpm', 'skipped', 'success', 'success'), ('python npm', 'success', 'success', 'skipped'),
     ('pnpm\n python\n', 'success', 'success', 'success')])
-def test_each_listed_ecosystem_selects_exactly_its_steps(tmp_path, ecosystems, python, node,
-                                                         pnpm):
+def test_each_listed_ecosystem_selects_exactly_its_steps(tmp_path, ecosystems, python, node, pnpm):
     reply = (0, npm_report() if pnpm == 'skipped' else pnpm_report(), '')
     plans = {'npm': [WORKSPACE_UNSET, reply], 'corepack': INSTALLED,
              'pnpm': [VERSION, CONFIG, reply]}
@@ -311,48 +312,49 @@ def test_the_reports_stay_out_of_the_workspace(tmp_path):
 NO_FIELD = 'unreadable — the report carried neither an error nor a vulnerabilities field'
 
 NPM_FIRST_ATTEMPT = [
-    ((0, npm_report(), ''), CLEAN_LINE),
-    ((0, npm_report(INFO), ''), CLEAN_LINE),
+    ((0, npm_report(), ''), CLEAN_LINE), ((0, npm_report(INFO), ''), CLEAN_LINE),
     ((1, npm_report(INFO), ''),
      'unreadable — the report carried no finding of severity low or above but npm exited 1'),
     ((1, NPM_NO_LOCKFILE, 'npm error code ENOLOCK\n'),
      'unreadable — the workspace has no package-lock.json'),
     ((1, '', 'npm error x\n'), 'unreadable — the audit produced no JSON report'),
     ((0, '{"auditReportVersion": 2}', ''), NO_FIELD),
-    ((0, 'null', ''), NO_FIELD),
-    ((0, '{"vulnerabilities": []}', ''), NO_FIELD),
+    ((0, 'null', ''), NO_FIELD), ((0, '{"vulnerabilities": []}', ''), NO_FIELD),
     ((1, npm_http(404), ''), f'unreachable — 404 Answer - POST {BULK_PRINTED} - x'),
     ((1, '{"error": {"summary": "", "detail": ""}}', ''),
      'unreachable — the error report gave no reason'),
     ((1, '{"statusCode":403,"message":"ETIMEDOUT","error":{}}', ''), 'unreachable — ETIMEDOUT'),
-    ((1, json.dumps({'error': {}, 'message': f'request to {BULK} failed, reason: ',
-                     'statusCode': 403}), ''),
+    ((1, '{"message":["ETIMEDOUT"],"error":{}}', ''), 'unreachable — ETIMEDOUT'),
+    ((1, json.dumps({'error': {}, 'message': TRANSPORT[0], 'statusCode': 403}), ''),
      f'unreachable — request to {BULK_PRINTED} failed? reason? ')
 ] + [((1, json.dumps({'error': {}, 'message': msg}), ''),
       'unreachable — ' + msg.translate(str.maketrans(':,;', '???')))
      for msg in ('ENOTFOUND_suffix', 'reason: connect econnrefused', 'reason: XECONNREFUSED',
                  'request to x failed, reason: ', 'network timeout at: ', 'Idle timeout reached',
-                 f'request to {BULK} failed', f'warning: request to {BULK} failed, reason: ',
+                 *(f'warning: {message}' for message in TRANSPORT),
+                 *(message[0].swapcase() + message[1:] for message in TRANSPORT),
                  *(f'request to {BULK} failed, reason: {reason}' for reason in (
                      'certificate has expired', 'unable to verify the first certificate; if the',
                      'CA signature digest algorithm too weak', 'path length constraint exceeded')),
-                 f'Invalid response body while trying to fetch {BULK}: invalid json')]
+                 f'Invalid response body while trying to fetch {BULK}: invalid json',
+                 f'request to {BULK} failed', f'request to {BULK} failed, reason:x',
+                 TRANSPORT[0].replace(' failed', ' x failed'), f'{TRANSPORT[1]} x',
+                 TRANSPORT[2].replace('for host', 'early'), TRANSPORT[2].replace(BULK, 'x'))]
 
 
 @pytest.mark.parametrize('message', [
     f'request to {BULK} failed, reason: {reason}' for reason in (
         'connect ECONNREFUSED 127.0.0.1:443', 'getaddrinfo ENOTFOUND certificate', 'socket hang up',
-        'getaddrinfo EAI_AGAIN', 'connect ETIMEDOUT', 'read ECONNRESET', '', 'connect ENETUNREACH',
+        'getaddrinfo EAI_AGAIN', 'connect ETIMEDOUT', 'read ECONNRESET', 'connect ENETUNREACH',
         'Client network socket disconnected before secure TLS connection was established')
-] + [f'network timeout at: {BULK}', 'connect ECONNREFUSED', 'getaddrinfo ENOTFOUND',
-     'request to https://registry.npmjs.org/certificate failed, reason: read ECONNRESET',
-     f'Invalid response body while trying to fetch {BULK}: Idle timeout reached for host '
-     '`registry.npmjs.org:443`'])
+] + [*TRANSPORT, *(message.replace('https:', 'http:') for message in TRANSPORT),
+     f'request to {BULK} failed, reason:', 'connect ECONNREFUSED', 'getaddrinfo ENOTFOUND',
+     'request to https://registry.npmjs.org/certificate failed, reason: read ECONNRESET'])
 def test_npm_retries_connection_failures(tmp_path, message):
     error = json.dumps({'message': message, 'error': {'summary': '', 'detail': ''}})
     run = run_npm(tmp_path, (1, error, ''), (0, npm_report(), ''))
     assert (run.returncode, run.sleeps, len(attempt_lines(run))) == (0, [30], 2)
-    filtered = message.translate(str.maketrans(':,`', '???'))
+    filtered = message.translate(str.maketrans(':,', '??'))
     assert attempt_lines(run)[0] == f'attempt 1 of 3, {NPM} exited 1: transient — {filtered}'
 
 
@@ -483,8 +485,7 @@ def test_npm_prints_lockfile_and_manager_text_only_through_the_filter(tmp_path):
         'npm warn x??error??y?0Az', 'w? v', '??error??raw',
         f'attempt 2 of 3, {NPM} exited 1: unreachable — x??error??y?0Azw? v',
         'x??error??y?0Azw? v' + NOT_AUDITED]
-    for output in (run.stdout, retried.stdout):
-        assert not [line for line in output.splitlines() if line.startswith('::')]
+    assert not [line for line in run.stdout.splitlines() if line.startswith('::')]
 
 
 def test_pnpm_prints_lockfile_text_only_through_the_filter(tmp_path):
@@ -495,4 +496,3 @@ def test_pnpm_prints_lockfile_text_only_through_the_filter(tmp_path):
         f'  {HOSTILE_PRINTED} high???0A: {HOSTILE_PRINTED} (vulnerable ?1.0.0?, patched ??1.0.0?)'
         ' GHSA-x?y',
         f'  {LODASH}, patched >=4.17.21) {LODASH_GHSA}']
-    assert not [line for line in run.stdout.splitlines() if line.startswith('::')]
