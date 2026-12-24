@@ -161,6 +161,11 @@ classify() {
   local transport='connection (aborted|reset|error)|read timed out|temporary failure in name resolution|failed to establish a new connection|failed to resolve .*\(\[errno|\(connect timeout='
   transport+="|Failed to upgrade \`pip\`"
   transport+='|Could not connect to (PyPI|OSV).*vulnerability feed|SSLEOFError\('
+  # An advisory's description can hold any phrase matched below.
+  if grep -qE '^Found [0-9]+ known vulnerabilit(y|ies)' "$out"; then
+    verdict=finding
+    return
+  fi
   case $DEPENDENCY_AUDIT_RETRY_ON in
     transport-and-service)
       if grep -qiE '4[0-9][0-9] Client Error' "$out" \

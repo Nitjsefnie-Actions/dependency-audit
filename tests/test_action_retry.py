@@ -63,7 +63,11 @@ CLASS_ROWS = [
            "failed to resolve 'pypi.org'", "failed to resolve x errno", "failed to resolve x ([x",
            'failed to establish a new', 'establish a new connection', 'connect timeout=15',
            '(connect timeout)', 'timeout=15', 'Could not connect to PyPI', 'Failed to upgrade pipx',
-           'Found 1 known vulnerability'),
+           'Found 1 known vulnerability',
+           'Found 1 known vulnerability in 1 package\\nx 1.0 ID 2.0 Connection reset by peer',
+           'Found 2 known vulnerabilities, ignored 1 in 1 package\\nx 1.0 ID 404 Client Error: x'),
+    # A call that found nothing but ignored advisories can precede one that failed.
+    *cases(ALL_MODES, RETRY, 'No known vulnerabilities found, 1 ignored\\nRead timed out'),
     *cases(('transport-and-service',), RETRY,
            'requests.exceptions.sslerror: bad handshake', 'SSLError: at the start of a line',
            'the request failed: ssl.SSLError: after a space', '500 SERVER ERROR: oops',

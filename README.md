@@ -360,6 +360,9 @@ goes red for reasons unrelated to its subject is one people learn to ignore,
 and a blanket retry would rerun a genuine finding before reporting it. So an
 attempt is retried only on the failures `retry-on` names, matched over its
 stdout and stderr together, and every other failure is reported at once.
+Output with pip-audit's own `Found <n> known vulnerabilities` line is a finding
+in every class, whatever else it holds: an advisory's description can mention a
+network error.
 
 `retry-on` picks one of three classes:
 
