@@ -37,8 +37,8 @@ LODASH_GHSA = 'GHSA-35jh-r3h4-6jhm'
 # The shapes npm 11.13.0 printed against a stub registry (headers trimmed).
 BULK = 'https://registry.npmjs.org/-/npm/v1/security/advisories/bulk'
 BULK_PRINTED = 'https?//registry.npmjs.org/-/npm/v1/security/advisories/bulk'
-TRANSPORT = (f'request to {BULK} failed, reason: ', f'network timeout at: {BULK}',
-             f'Invalid response body while trying to fetch {BULK}: Idle timeout reached for host x')
+TRANSPORT = (f'request to {BULK} failed, reason: ', f'network timeout at: {BULK}', 'Invalid '
+             f'response body while trying to fetch {BULK}: Idle timeout reached for host `x`')
 
 
 def npm_http(status):
@@ -328,7 +328,7 @@ NPM_FIRST_ATTEMPT = [
     ((1, json.dumps({'error': {}, 'message': TRANSPORT[0], 'statusCode': 403}), ''),
      f'unreachable — request to {BULK_PRINTED} failed? reason? ')
 ] + [((1, json.dumps({'error': {}, 'message': msg}), ''),
-      'unreachable — ' + msg.translate(str.maketrans(':,;', '???')))
+      'unreachable — ' + msg.translate(str.maketrans(':,;`', '????')))
      for msg in ('ENOTFOUND_suffix', 'reason: connect econnrefused', 'reason: XECONNREFUSED',
                  'request to x failed, reason: ', 'network timeout at: ', 'Idle timeout reached',
                  *(f'warning: {message}' for message in TRANSPORT),
@@ -354,7 +354,7 @@ def test_npm_retries_connection_failures(tmp_path, message):
     error = json.dumps({'message': message, 'error': {'summary': '', 'detail': ''}})
     run = run_npm(tmp_path, (1, error, ''), (0, npm_report(), ''))
     assert (run.returncode, run.sleeps, len(attempt_lines(run))) == (0, [30], 2)
-    filtered = message.translate(str.maketrans(':,', '??'))
+    filtered = message.translate(str.maketrans(':,`', '???'))
     assert attempt_lines(run)[0] == f'attempt 1 of 3, {NPM} exited 1: transient — {filtered}'
 
 
