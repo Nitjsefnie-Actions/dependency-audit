@@ -583,4 +583,12 @@ Never silence the whole gate.
 
 ## Development and community
 
+The audit workflow runs the action from the checkout so each pull request
+exercises its own changes against this repository's dependency files.
+A released pin would keep testing the previous implementation.
+
+The coverage report uses the `ubuntu-latest / Python 3.15` cell. This label
+also keys the run times in `.github/test-times.json`. Renaming it to
+`ubuntu-latest-py3.15` would leave the recorded timings under the old key.
+
 See the [Code of Conduct](CODE_OF_CONDUCT.md).
