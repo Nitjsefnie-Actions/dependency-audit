@@ -7,8 +7,8 @@
       "cell": "ubuntu-latest / Python 3.15"
     },
     "javascript": {
-      "floor": 96.5,
-      "measured": 98.0,
+      "floor": 98.5,
+      "measured": 100.0,
       "cell": "ubuntu-latest / Python 3.15"
     }
   }
