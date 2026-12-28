@@ -8,13 +8,13 @@ CLEAN_PEER = ('requirements-a-retry.txt', 'requirements-b-clean.txt')
 NONE_FOUND = '0|No vulnerabilities found'
 
 
-# Each manifest is audited alone, in glob order: a finding ends the step before
-# any later manifest, a retry reruns only the failing one in place, and each
+# Each manifest is audited alone, in glob order: a finding fails the step after
+# the later manifests, a retry reruns only the failing one in place, and each
 # attempt's capture starts empty, so an exhaustion prints only the last; a retry, its last 5 lines.
 @pytest.mark.parametrize('plan, files, status, audited, sleeps, stream, shown, hidden', [
     ([NONE_FOUND] * 3, PR_GATE, 0, list(PR_GATE), [], 'stdout', ['No vulnerabilities found'], ''),
-    (['1|Found 2 vulnerabilities'], ('requirements-a-findings.txt', CLEAN_PEER[1]), 1,
-     ['requirements-a-findings.txt'], [], 'stderr',
+    (['1|Found 2 vulnerabilities', NONE_FOUND], ('requirements-a-findings.txt', CLEAN_PEER[1]), 1,
+     ['requirements-a-findings.txt', CLEAN_PEER[1]], [], 'stderr',
      ['pip-audit reported findings:\nFound 2 vulnerabilities'], ''),
     (['1|err line 0\\nline 1\\nline 2\\nline 3\\nline 4\\nline 5\\nConnection reset by peer',
       NONE_FOUND, NONE_FOUND], CLEAN_PEER, 0, [CLEAN_PEER[0], *CLEAN_PEER], [15], 'stdout',

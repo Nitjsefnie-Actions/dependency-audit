@@ -16,10 +16,12 @@ import shutil
 import subprocess
 import sys
 import tarfile
+from collections import defaultdict
 from pathlib import Path
 from types import SimpleNamespace
 
 import yaml
+from _service import Service
 
 ROOT = Path(__file__).resolve().parents[1]
 ACTION = yaml.safe_load((ROOT / 'action.yml').read_text(encoding='utf-8'))
@@ -31,7 +33,8 @@ ACTION = yaml.safe_load((ROOT / 'action.yml').read_text(encoding='utf-8'))
 # then replays the call-th "status|payload" line of its tool's plan: status
 # "N@S" runs S seconds of fake time (the timeout fake counts it when it wraps
 # the call), and "hang" runs until a timeout kills it. A payload prefixed "err " goes to
-# stderr; "\n" in a payload is a line break. Anything else fails.
+# stderr, and one prefixed "json " is pip-audit's report; "\n" in a payload is
+# a line break. Anything else fails.
 _STUB = r"""#!/usr/bin/env bash
 set -e
 case ${0##*/} in
@@ -179,6 +182,10 @@ if [ -z "${FAKE_TIMEOUT_LIMIT+set}" ]; then
   printf '%s\n' "$(( $(cat "$FAKE_CLOCK") + duration ))" > "$FAKE_CLOCK"
 fi
 case $payload in
+  'json '*)
+    echo 'Found 1 known vulnerability in 1 package' >&2
+    printf '%s\n' "${payload#json }" > "$PIP_AUDIT_OUTPUT"
+    ;;
   'err '*)
     printf '%b\n' "${payload#err }" >&2
     ;;
@@ -289,34 +296,32 @@ def _expression(value, inputs, steps):
     return inputs[match.group(1)]
 
 
-def _condition(text, steps, failed):
-    """Evaluate an if: of the forms action.yml uses, as GitHub does.
+def _condition(text, failed, contexts):
+    """Evaluate an if: as GitHub does, over its steps, github and inputs contexts.
 
     Strings compare ignoring case, and an if: naming no status function also
     requires success(), that no earlier step failed. Nothing cancels a run.
     """
     body = re.fullmatch(r'\$\{\{ (.*) \}\}', text)
     body = body.group(1) if body else text
-    if ' || ' in body:
-        assert ' && ' not in body, f'the harness models no condition {body!r}'
-        return any(_condition(atom, steps, failed) for atom in body.split(' || '))
-    holds, status = True, False
-    for atom in body.split(' && ') if body else []:
-        if atom == '!cancelled()':
-            status = True
-            continue
-        match = re.fullmatch(
-            r"steps\.([a-z]+)\.(outcome|outputs\.([a-z]+)) (==|!=) '([a-z]*)'", atom)
-        assert match, f'the harness models no condition {atom!r}'
-        step = steps[match.group(1)]
-        actual = step['outputs'].get(match.group(3), '') if match.group(3) else step['outcome']
-        equal = actual.casefold() == match.group(5).casefold()
-        holds = holds and equal == (match.group(4) == '==')
-    return holds and (status or not failed)
+
+    def python(match):
+        token = match.group()
+        if token.startswith("'"):
+            return repr(token[1:-1].casefold())
+        if '.' not in token:
+            return {'&&': ' and ', '||': ' or ', '!cancelled()': 'True'}[token]
+        value = contexts
+        for part in token.split('.'):
+            value = value[part]
+        return repr(value.casefold())
+    code = re.sub(r"'[^']*'|&&|\|\||!cancelled\(\)|[a-z]+(?:\.[a-z_-]+)+", python, body)
+    holds = eval(code or 'True', {'format': str.format})  # pylint: disable=eval-used
+    return holds and ('!cancelled()' in body or not failed)
 
 
 def _outputs(path):
-    outputs = {}
+    outputs = defaultdict(str)
     for line in path.read_text(encoding='utf-8').splitlines():
         name, separator, value = line.partition('=')
         assert separator, f'the harness models only name=value outputs, not {line!r}'
@@ -331,7 +336,7 @@ def _write(path, text):
 
 def _run_action(tmp_path, files=(), audit_plan=(), pip_plan=(INSTALLED,), js_plans=None,
                 failing_uses=(), event=None, base_files=None, api=None, prepare=None,
-                **inputs):
+                event_name='push', service=None, **inputs):
     """Run the steps of action.yml in order, recording each one's outcome.
 
     A run: step whose if: holds runs, and a uses: step whose if: holds
@@ -355,6 +360,7 @@ def _run_action(tmp_path, files=(), audit_plan=(), pip_plan=(INSTALLED,), js_pla
         _write(workspace / name, text)
     if prepare:
         prepare(workspace)
+    service = service or Service()
     stubs = tmp_path / 'stubs'
     plans = tmp_path / 'js-plans'
     for tool in PLANNED:
@@ -400,7 +406,9 @@ def _run_action(tmp_path, files=(), audit_plan=(), pip_plan=(INSTALLED,), js_pla
         BASH_ENV=str(tmp_path / 'bash-env.bash'),
         GITHUB_WORKSPACE=str(workspace),
         GITHUB_EVENT_PATH=str(tmp_path / 'event.json'),
-        GITHUB_API_URL=(tmp_path / 'api').as_uri() if api is None else api,
+        GITHUB_API_URL=api if api is not None else (
+            service.url if base_files is None else (tmp_path / 'api').as_uri()),
+        GITHUB_SERVER_URL='https://github.com', GITHUB_REPOSITORY='o/r', GITHUB_RUN_ID='7',
         RUNNER_TEMP=str(runner_temp),
         REAL_PYTHON=Path(sys.executable).as_posix(),
         REAL_GIT=Path(shutil.which('git') or 'git').as_posix(),
@@ -417,11 +425,16 @@ def _run_action(tmp_path, files=(), audit_plan=(), pip_plan=(INSTALLED,), js_pla
         SEQUENCE_LOG=str(logs['sequence']),
         SLEEP_LOG=str(logs['sleep']), TIMEOUT_LOG=str(logs['timeout']))
 
-    stdout, stderr, returncode, failed_step = '', '', 0, None
+    stdout, stderr, report, returncode, failed_step = '', '', '', 0, None
+    payload = {'ref': '', **(event or {})}
+    payload['repository'] = {'default_branch': '', **payload.get('repository', {})}
+    github = {'event_name': event_name, 'ref': payload['ref'], 'event': payload}
     steps, outcomes = {}, {}
+    names = [step['name'] for step in ACTION['runs']['steps']]
     for index, step in enumerate(ACTION['runs']['steps']):
-        outcome, outputs = 'skipped', {}
-        if not _condition(step.get('if', ''), steps, failed_step is not None):
+        outcome, outputs = 'skipped', defaultdict(str)
+        if not _condition(step.get('if', ''), failed_step is not None,
+                          {'steps': steps, 'github': github, 'inputs': values}):
             pass
         elif 'uses' in step:
             outcome = 'failure' if step.get('id') in failing_uses else 'success'
@@ -437,12 +450,15 @@ def _run_action(tmp_path, files=(), audit_plan=(), pip_plan=(INSTALLED,), js_pla
             step_environment = dict(environment, GITHUB_OUTPUT=str(output))
             step_environment.update({key: _expression(value, values, steps)
                                      for key, value in step.get('env', {}).items()})
+            if 'DEPENDENCY_AUDIT_OSV_URL' in step_environment:
+                step_environment['DEPENDENCY_AUDIT_OSV_URL'] = f'{service.url}/osv/'
             # A composite step's `shell: bash` is bash --noprofile --norc -eo pipefail {0}.
             result = subprocess.run(
                 [_action_bash(), '--noprofile', '--norc', '-eo', 'pipefail', str(script)],
                 cwd=workspace, env=step_environment, capture_output=True, text=True,
                 encoding='utf-8', timeout=120)
-            stdout += result.stdout
+            late = index > names.index('Audit the Cargo lockfiles')
+            stdout, report = stdout + result.stdout * (not late), report + result.stdout * late
             stderr += result.stderr
             outputs = _outputs(output)
             outcome = 'success' if result.returncode == 0 else 'failure'
@@ -452,12 +468,15 @@ def _run_action(tmp_path, files=(), audit_plan=(), pip_plan=(INSTALLED,), js_pla
         if 'id' in step:
             steps[step['id']] = {'outcome': outcome, 'outputs': outputs}
 
+    service.shutdown()
+    service.server_close()
+
     def lines(path):
         return path.read_text(encoding='utf-8').splitlines() if path.exists() else []
 
     run = SimpleNamespace(
         returncode=returncode, stdout=stdout, stderr=stderr, failed_step=failed_step,
-        outcomes=outcomes,
+        outcomes=outcomes, report=report, service=service,
         js_env=[(call, dict(pin.split('=', 1) for pin in pins.split('\t') if pin))
                 for call, _, pins in (line.partition('\t') for line in lines(logs['js-env']))],
         workspace=workspace, runner_temp=runner_temp,

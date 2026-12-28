@@ -14,16 +14,10 @@ try:
 except ImportError:  # Python 3.10: pip's vendored copy
     from pip._vendor import tomli as tomllib
 
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))  # which -I leaves out
+from findings import record, requirement, safe  # pylint: disable=wrong-import-position
+
 NOT_AUDITED = 'the lockfile was NOT audited, so this run reports nothing about it'
-
-
-def safe(text):
-    """Text that can neither start a workflow command nor end a line."""
-    return re.sub(r'[^A-Za-z0-9@/._~+\- ]', '?', str(text))
-
-
-def requirement(text):
-    return text if re.fullmatch(r'[0-9A-Za-z.*<>=|, ~^+-]+', text) else safe(text)
 
 
 def read(directory, name):
@@ -105,6 +99,9 @@ def audited(directory, lockfile, status):
         fixed = f"patched {requirement(' or '.join(patched))}" if patched else 'no patched version'
         print(f"  {safe(package['name'])} {safe(package['version'])}: {safe(advisory['title'])}"
               f" ({fixed}) {safe(advisory['id'])}")
+    record({'ids': [advisory['id'], *advisory['aliases']], 'title': advisory['title'],
+            'package': package['name'], 'version': package['version'], 'source': lockfile,
+            'fixed': patched} for package, advisory, patched in kept)
     return not kept
 
 

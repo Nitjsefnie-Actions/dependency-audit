@@ -13,6 +13,8 @@ PIP_STEP = 'Install pip-audit and audit the manifests'
 SOURCES_STEP = "Compare the manifests' package sources with the base branch"
 AUDIT_STEP = 'Audit the JavaScript lockfile'
 JS_STEPS = ('Set up Node', 'Install pnpm', AUDIT_STEP)
+LATER = ('Install cargo-audit', 'Audit the Cargo lockfiles', 'Set up Python for the report',
+         'File an issue for each vulnerability')
 REGISTRY = 'https://registry.npmjs.org/'
 NPM_PINS = {'npm_config_registry': REGISTRY, 'npm_config_strict_ssl': 'true',
             'npm_config_audit_level': 'low', 'npm_config_ignore_scripts': 'true'}
@@ -23,8 +25,7 @@ PNPM_PINS = {'COREPACK_ENABLE_PROJECT_SPEC': '0', 'pnpm_config_registry': REGIST
              'pnpm_config_git_branch_lockfile': 'false',
              'pnpm_config_merge_git_branch_lockfiles': 'false'}
 INSTALLED = ((0, '', ''), (0, '', ''))
-VERSION = (0, '12.23.0\n', '')
-CONFIG = (0, 'null\n', '')
+VERSION, CONFIG = (0, '12.23.0\n', ''), (0, 'null\n', '')
 CLEAN_LINE = 'clean — no known vulnerability of severity low or above'
 NOT_AUDITED = ' — the lockfile was NOT audited, so this run reports nothing about it'
 UNAVAILABLE = ' — the advisory endpoint was still unavailable after 3 attempts'
@@ -146,11 +147,10 @@ def test_each_listed_ecosystem_selects_exactly_its_steps(tmp_path, ecosystems, p
     run = _run_action(tmp_path, ('requirements.txt',), [CLEAN], js_plans=plans,
                       ecosystems=ecosystems)
     assert run.returncode == 0, run.stdout + run.stderr
-    assert run.outcomes == {'Validate the inputs': 'success', 'Set up Python': python,
-                            SOURCES_STEP: python, PIP_STEP: python, 'Set up Node': node,
-                            'Install pnpm': pnpm, AUDIT_STEP: node,
-                            'Install cargo-audit': 'skipped',
-                            'Audit the Cargo lockfiles': 'skipped'}
+    assert run.outcomes == {
+        'Validate the inputs': 'success', 'Report the vulnerabilities': 'success',
+        **dict.fromkeys(('Set up Python', SOURCES_STEP, PIP_STEP), python), 'Set up Node': node,
+        'Install pnpm': pnpm, AUDIT_STEP: node, **dict.fromkeys(LATER, 'skipped')}
     audits = ([f'pnpm: {PNPM[5:]}'] if pnpm == 'success'
               else [f'npm: {NPM[4:]}'] if node == 'success' else [])
     assert [line for line in calls(run) if ': audit ' in line] == audits

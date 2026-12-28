@@ -126,12 +126,25 @@ PY
 export PYTHONPATH=$safe_path
 
 out=$RUNNER_TEMP/dependency-audit.out
+found=0
+# What brings the packages in, where the label is no file.
+source=
+# The job's own win.
+export PIP_AUDIT_FORMAT="${PIP_AUDIT_FORMAT:-json}"
+export PIP_AUDIT_OUTPUT="${PIP_AUDIT_OUTPUT:-$RUNNER_TEMP/dependency-audit.json}"
 with_wheels=0
 auditor=pip-audit
 call_options=("${audit_options[@]}")
-# One pip-audit invocation, its output appended to $out. Under window,
-# an attempt still running 45 seconds after it began is killed.
+# One pip-audit invocation, its output and report appended to $out.
 pip_audit() {
+  rm -f "$PIP_AUDIT_OUTPUT"
+  run_status=0
+  run_pip_audit "$@" || run_status=$?
+  python -I "$DEPENDENCY_AUDIT_ACTION_PATH/findings.py" pip "$PIP_AUDIT_OUTPUT" "${source:-$label}" >> "$out"
+  return "$run_status"
+}
+# Under window, an attempt still running 45 seconds after it began is killed.
+run_pip_audit() {
   call=("$auditor" --progress-spinner off "${call_options[@]}" "$@" "${ignore_args[@]}")
   if [ "$with_wheels" -eq 1 ]; then
     call=(env "PIP_FIND_LINKS=$wheels" "PIP_ONLY_BINARY=$wheel_names" "${call[@]}")
@@ -200,7 +213,8 @@ classify() {
   esac
 }
 # audit LABEL COMMAND...: run COMMAND as attempts until it passes, a
-# failure is final, or the schedule allows no further attempt.
+# failure is final, or the schedule allows no further attempt. A finding
+# lets the later audits run.
 audit() {
   label=$1
   shift
@@ -228,7 +242,8 @@ audit() {
     if [ "$verdict" = finding ]; then
       echo "pip-audit reported findings:" >&2
       cat "$out" >&2
-      exit 1
+      found=1
+      return 0
     fi
     if [ "$DEPENDENCY_AUDIT_AUDIT_RETRY" = window ]; then
       # Doubling from 5 reaches 75 seconds before it reaches its 60-second cap.
@@ -281,6 +296,10 @@ audit_against_base() {
     audit "${base_labels[$index]} against the base branch's sources" pip_audit --requirement "${base_files[$index]}"
     index=$(( index + 1 ))
   done
+  # No source the pull request names is resolved once these found something.
+  if [ "$found" -ne 0 ]; then
+    exit 1
+  fi
   auditor=pip-audit
   call_options=("${audit_options[@]}")
 }
@@ -319,6 +338,7 @@ if [ -n "$DEPENDENCY_AUDIT_SDIST_WHEELS" ]; then
     "${pip_retry[@]}" -r "$DEPENDENCY_AUDIT_SDIST_WHEELS" -w "$wheels"
 fi
 
+source=pyproject.toml
 if [ "$DEPENDENCY_AUDIT_PROJECT" = true ]; then
   echo "auditing the project (pyproject.toml)"
   audit "the project (pyproject.toml)" pip_audit .
@@ -327,6 +347,7 @@ if [ "$DEPENDENCY_AUDIT_PYPROJECT_EXTRAS" = true ]; then
   echo "auditing $extras"
   audit "$extras" pip_audit --requirement "$extras"
 fi
+source=
 for manifest in "${manifests[@]}"; do
   with_wheels=0
   for wheel_manifest in "${wheel_manifests[@]}"; do
@@ -347,3 +368,4 @@ if [ -n "$local_manifest" ]; then
     exit 1
   fi
 fi
+exit "$found"
