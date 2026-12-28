@@ -4,9 +4,9 @@ Install pip-audit from a pinned manifest and audit every requirements
 manifest, retrying only transport and service failures.
 
 pip-audit resolves each requirements file to its full transitive tree and
-checks every resolved version against the PyPI advisory database or OSV. The
-gate fails the build rather than filing an advisory: a red gate someone must
-look at beats a notification that piles up unread.
+checks every resolved version against the PyPI advisory database or OSV. A
+vulnerability fails the build, and on the default branch each one also gets an
+issue of its own; see [The report and the issues](#the-report-and-the-issues).
 
 The same action and job can also audit the workspace's npm or pnpm lockfile
 and its Cargo lockfiles; see
@@ -36,6 +36,9 @@ jobs:
   pip-audit:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,11 +64,13 @@ jobs:
           ecosystems: 'python'
           node-version: '24.24.0'
           pnpm-version: '12.23.0'
+          file-issues: 'true'
 ```
 
-The action takes no secret, and its one use of the job's `github.token` is to
-read the base branch on a pull request or merge group; see
-[Package sources a pull request adds](#package-sources-a-pull-request-adds).
+The action takes no secret. It uses the job's `github.token` to read the base
+branch on a pull request or merge group (see
+[Package sources a pull request adds](#package-sources-a-pull-request-adds))
+and to file issues on the default branch.
 It does not check the repository out: the checkout step runs first, with
 `persist-credentials: false` because nothing in the job pushes. Its steps run
 under `bash` in `$GITHUB_WORKSPACE`.
@@ -81,7 +86,9 @@ under `bash` in `$GITHUB_WORKSPACE`.
 - **Push and pull request are unfiltered.** A push to any branch and every
   pull request run the audit, so a required `pip-audit` check exists on a
   pull request that touches no manifest. `workflow_call` lets another
-  workflow call this one as a job.
+  workflow call this one as a job. The calling job must then grant
+  `issues: write` too, because GitHub refuses to start a called job that asks
+  for more than its caller has.
 - **Concurrency.** A standalone run gets `audit-<sha>` on a push, so a newer
   push cannot cancel a landed commit's verdict, and `audit-<ref>` otherwise,
   so a superseded pull request head is cancelled. A called workflow sees its
@@ -116,9 +123,10 @@ The example column names the consumers that set a non-default value.
 | `ecosystems` | `'python'` | The audits to run, separated by spaces or newlines, each at most once: `python` (pip-audit, as [The install](#the-install), [What is audited](#what-is-audited) and [Retries](#retries) describe), `cargo` (every tracked `Cargo.lock`; see [The Cargo audit](#the-cargo-audit)), `npm` (the workspace's `package-lock.json`) and `pnpm` (the workspace's `pnpm-lock.yaml`), never both `npm` and `pnpm`. | `'python npm'` (docs-hub) |
 | `node-version` | `'24.24.0'` | The Node that `actions/setup-node` sets up when `npm` or `pnpm` is listed; npm runs as the release that Node bundles. `pnpm` needs a Node that ships corepack, 24 or earlier: Node 25.0.0 stopped distributing it. | none in use |
 | `pnpm-version` | `'12.23.0'` | The pnpm release corepack installs when `pnpm` is listed. A `package.json` whose `packageManager` names another release needs this set to match: under corepack pnpm never switches releases, so it refuses to run unless the workspace sets `pmOnFail` (or `devEngines.packageManager.onFail`) to `warn` or `ignore`, which lets the pinned release run anyway. | none in use |
+| `file-issues` | `'true'` | `'true'` files an issue for each vulnerability a run on the default branch finds; see [The report and the issues](#the-report-and-the-issues). | none in use |
 
-`only-binary`, `require-hashes`, `project` and `pyproject-extras` take only
-`'true'` or `'false'`, and `install-retry`, `retry-on` and `audit-retry` only
+`only-binary`, `require-hashes`, `project`, `pyproject-extras` and
+`file-issues` take only `'true'` or `'false'`, and `install-retry`, `retry-on` and `audit-retry` only
 their listed values. Any other value fails the action before Python is set
 up, naming the input and the values it accepts. These inputs, and every other
 one above `ecosystems`, are read only when `ecosystems` lists `python`, but
@@ -263,7 +271,7 @@ recorded, as one archive of the whole tree, from
 `contents: read`, which the Usage example grants. A symlink in that tree is
 followed as git checks it out, while it stays inside the tree; one that leaves
 it, dangles or loops reads as absent. The step is the only one that holds the
-token; it installs and builds nothing, and it runs Python with `-I`, so no
+token on a pull request; it installs and builds nothing, and it runs Python with `-I`, so no
 module in the workspace is imported. A line is new when the same path on the
 base branch holds no line equal to it, whitespace runs collapsed. A read that fails with no HTTP status, a 429 or a 5xx is retried
 after 15 and then 30 seconds, printing
@@ -399,8 +407,16 @@ diagnostic. All three modes retry that message even if the cause was local.
 A retryable failure prints `attempt <n>: transport/service failure, retrying`
 and the output's last 5 lines on stdout, then retries the same audit in
 place, before any later one. Any other failure prints
-`pip-audit reported findings:` and the output on stderr, and nothing later is
-audited.
+`pip-audit reported findings:` and the output on stderr. The later audits still
+run, so one run names every manifest's findings, and the step then fails. Only a
+finding of the audits against the base branch's sources ends the step before the
+audits that resolve the pull request's own.
+
+pip-audit writes its report as JSON to a file (`PIP_AUDIT_FORMAT` and
+`PIP_AUDIT_OUTPUT`), and the step prints it as the table of names, versions,
+ids and fixed versions. A `--format` or `--output` in `audit-options`, or either
+variable set by the job, still wins; a report that is not JSON prints as it is,
+and its findings are then neither in the report below nor filed.
 
 `audit-retry` picks one of two schedules:
 
@@ -562,8 +578,7 @@ per Unicode code point. A version range (npm's `range`, pnpm's
 `^[0-9A-Za-z.*<>=|, ~^+-]+$` prints as it is, so `>=4.0.0 <4.17.21` stays
 readable; any other range is filtered too. So no lockfile byte or manager
 output can start a workflow command, end a line, or carry a percent sign or a
-colon into the log. The action's own messages and counts print as they are,
-and the Python audit's output is unchanged.
+colon into the log. The action's own messages and counts print as they are.
 
 ## The Cargo audit
 
@@ -626,6 +641,45 @@ RustSec's informational advisories (unmaintained, unsound and notice) and
 yanked versions are not vulnerabilities and are not reported. Names, titles and
 the tools' messages print through
 [the output filter](#the-npm-and-pnpm-audits) of the JavaScript audits.
+
+## The report and the issues
+
+After every audit, the step "Report the vulnerabilities" names each
+vulnerability of the run once, whatever ecosystem and database it came from,
+on pull requests too:
+
+```
+CVE-2021-23337 (GHSA-35jh-r3h4-6jhm): Command Injection in lodash
+  lodash 4.17.11 in package-lock.json: first fixed in 4.17.21
+```
+
+Findings that share an identifier are one vulnerability. One that comes without
+a CVE, or without the version that fixes it, is looked up on `api.osv.dev`. It
+then reads `no CVE assigned`, or `CVE unknown` when that service does not
+answer.
+
+A `push`, `schedule` or `workflow_dispatch` run on the default branch then files
+one issue for each vulnerability. The title names the packages and the main
+identifier: the CVE, else the GHSA, PYSEC or RUSTSEC id. The body holds the
+description, each package's installed version, the files that bring it in, the
+first version that fixes it or that none does, every identifier, and a link to
+the run. Any other event or branch files nothing, and neither does a failure
+that is no vulnerability or an advisory the audit ignores.
+
+- **No second issue.** A vulnerability is left alone while an open issue has any
+  of its identifiers in its title or in a line starting `Identifiers:`, whoever
+  filed it. A mention elsewhere in a body does not count. When two runs file the
+  same one at once, the later issue is closed as a duplicate. Once its issue is
+  closed, a vulnerability that is still found gets a new one: except it, as
+  [below](#an-advisory-with-no-fix-yet), instead.
+- **The permission.** Filing needs `issues: write`. Without it the audit works
+  the same, and a warning names the permission.
+- **A failure to file** is a warning, and the next run tries again. The run is
+  red for the vulnerability either way. One whose CVE could not be looked up is
+  not filed until a run can.
+- **The token.** The filing step holds it, runs only the action's own script and
+  never runs on a pull request. It still shares the job's machine with the
+  audits before it, which can run the build code of a package they resolve.
 
 ## An advisory with no fix yet
 

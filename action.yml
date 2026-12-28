@@ -2,7 +2,8 @@ name: Dependency audit
 description: >-
   Install pip-audit from the consumer's pinned manifest and audit its
   requirements manifests, retrying only transport and service failures, and
-  audit the workspace's Cargo, npm or pnpm lockfiles when asked.
+  audit the workspace's Cargo, npm or pnpm lockfiles when asked. On the default
+  branch, file an issue for each vulnerability found.
 author: Nitjsefnie
 inputs:
   manifests:
@@ -105,6 +106,12 @@ inputs:
     description: The pnpm release corepack installs when pnpm is listed.
     required: false
     default: '12.23.0'
+  file-issues:
+    description: >-
+      'true' files an issue for each vulnerability a run on the default branch
+      finds, which needs the job permission issues: write.
+    required: false
+    default: 'true'
 runs:
   using: composite
   steps:
@@ -121,7 +128,10 @@ runs:
         DEPENDENCY_AUDIT_INSTALL_RETRY: ${{ inputs.install-retry }}
         DEPENDENCY_AUDIT_RETRY_ON: ${{ inputs.retry-on }}
         DEPENDENCY_AUDIT_AUDIT_RETRY: ${{ inputs.audit-retry }}
+        DEPENDENCY_AUDIT_FILE_ISSUES: ${{ inputs.file-issues }}
       run: |
+        # A self-hosted runner can keep the last run's.
+        rm -f "$RUNNER_TEMP/dependency-audit-findings"
         accept() {
           name=$1
           value=$2
@@ -161,6 +171,7 @@ runs:
         if [ "$listed" = ' ' ]; then
           refuse
         fi
+        accept file-issues "$DEPENDENCY_AUDIT_FILE_ISSUES" true false
         python=false
         case $listed in
           *' python '*) python=true ;;
@@ -185,8 +196,8 @@ runs:
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: ${{ inputs.python-version }}
-    # The only step holding the job token. It installs and builds nothing, and runs python
-    # with -I, so no module in the workspace loads; every later step runs PR-chosen code.
+    # The only step holding the job token on a pull request. It installs and builds nothing, and
+    # runs python with -I, so no module in the workspace loads; later steps run PR-chosen code.
     - name: Compare the manifests' package sources with the base branch
       id: sources
       if: steps.validate.outputs.python == 'true'
@@ -330,6 +341,7 @@ runs:
         node "$DEPENDENCY_AUDIT_ACTION_PATH/lockfile_audit.mjs" filter "$RUNNER_TEMP/pnpm-version.txt"
         exit "$status"
     - name: Audit the JavaScript lockfile
+      id: javascript
       if: ${{ !cancelled() && steps.validate.outcome == 'success' && steps.validate.outputs.javascript != '' && steps.node.outcome == 'success' && steps.pnpm.outcome != 'failure' }}
       shell: bash
       working-directory: ${{ github.workspace }}
@@ -400,6 +412,9 @@ runs:
           node "$DEPENDENCY_AUDIT_ACTION_PATH/lockfile_audit.mjs" "$DEPENDENCY_AUDIT_MANAGER" "$attempt" "$code" "$RUNNER_TEMP" \
             || verdict=$?
           if [ "$verdict" -ne 75 ]; then
+            if [ -s "$RUNNER_TEMP/dependency-audit-findings" ]; then
+              echo 'found=true' >> "$GITHUB_OUTPUT"
+            fi
             exit "$verdict"
           fi
           attempt=$(( attempt + 1 ))
@@ -424,51 +439,32 @@ runs:
         # cargo itself retries only a connection failure, a 429 or a 5xx.
         CARGO_NET_RETRY: '8'
         CARGO_TERM_COLOR: never
+      run: . "$DEPENDENCY_AUDIT_ACTION_PATH/cargo_audit.sh"
+    # An npm or pnpm audit alone sets up no Python; its findings need one.
+    - name: Set up Python for the report
+      if: ${{ !cancelled() && steps.javascript.outputs.found == 'true' && steps.python.outcome == 'skipped' }}
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: ${{ inputs.python-version }}
+    - name: Report the vulnerabilities
+      id: report
+      if: ${{ !cancelled() && steps.validate.outcome == 'success' }}
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        DEPENDENCY_AUDIT_ACTION_PATH: ${{ github.action_path }}
+        DEPENDENCY_AUDIT_OSV_URL: 'https://api.osv.dev/v1/vulns/'
       run: |
-        verdicts=(python -I "$DEPENDENCY_AUDIT_ACTION_PATH/cargo_audit.py")
-        work=$(mktemp -d "$RUNNER_TEMP/cargo-audit.XXXXXX")
-        git ls-files -z -- ':(glob)**/Cargo.lock' > "$work/lockfiles"
-        git ls-files -z -- ':(glob)**/Cargo.toml' > "$work/manifests"
-        if [ ! -s "$work/lockfiles" ]; then
-          echo "the workspace tracks no Cargo.lock — nothing was audited, so this run reports nothing about it"
-          exit 1
+        if [ -s "$RUNNER_TEMP/dependency-audit-findings" ]; then
+          python -I "$DEPENDENCY_AUDIT_ACTION_PATH/findings.py" report
         fi
-        # From its working directory and the parents, cargo reads .cargo/config.toml, rustup
-        # rust-toolchain.toml and cargo-audit .cargo/audit.toml. Each could come from the audited
-        # repository, and name a program to run or an advisory to skip, so all run elsewhere.
-        mkdir "$work/empty"
-        cd "$work/empty"
-        attempt=1
-        until LC_ALL=C git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 clone --quiet --depth 1 \
-            https://github.com/RustSec/advisory-db "$work/advisory-db" 2> "$work/clone.err"; do
-          "${verdicts[@]}" filter "$work/clone.err"
-          if [ "$attempt" -eq 3 ] || grep -qiE 'not found|certificate|returned error: 4([013-9][0-9]|2[0-8])' "$work/clone.err"; then
-            echo "the RustSec advisories could not be fetched on attempt $attempt of 3 — the lockfiles were NOT audited, so this run reports nothing about them"
-            exit 1
-          fi
-          echo "attempt $attempt of 3 to fetch the RustSec advisories failed; retrying"
-          attempt=$(( attempt + 1 ))
-          sleep 30
-        done
-        failed=0
-        unread=0
-        while IFS= read -r -d '' lockfile <&3; do
-          path=$GITHUB_WORKSPACE/$lockfile
-          update=0
-          cargo update --workspace --locked --manifest-path "${path%lock}toml" > "$work/update.txt" 2>&1 || update=$?
-          metadata=0
-          cargo metadata --no-deps --offline --format-version 1 --manifest-path "${path%lock}toml" \
-            > "$work/metadata.json" 2> "$work/metadata.err" || metadata=$?
-          audit=0
-          cargo-audit audit --json --no-fetch --stale --no-yanked --db "$work/advisory-db" --file "$path" \
-            > "$work/audit.json" 2> "$work/audit.err" || audit=$?
-          "${verdicts[@]}" judge "$work" "$lockfile" "$update" "$metadata" "$audit" || failed=1
-          if [ "$metadata" -ne 0 ]; then
-            unread=1
-          fi
-        done 3< "$work/lockfiles"
-        # A lockfile whose workspace cargo could not read has failed; what it covers is unknown.
-        if [ "$unread" -eq 0 ]; then
-          "${verdicts[@]}" uncovered "$work" || failed=1
-        fi
-        exit "$failed"
+    # It holds the job token, so it runs this action's own script alone, and on no pull request:
+    # code a pull request chose has run in the job by now. The run is red already.
+    - name: File an issue for each vulnerability
+      if: ${{ !cancelled() && steps.report.outputs.found == 'true' && inputs.file-issues == 'true' && (github.event_name == 'schedule' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) }}
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        DEPENDENCY_AUDIT_ACTION_PATH: ${{ github.action_path }}
+        DEPENDENCY_AUDIT_TOKEN: ${{ github.token }}
+      run: python -I "$DEPENDENCY_AUDIT_ACTION_PATH/findings.py" file
