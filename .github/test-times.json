@@ -14,6 +14,9 @@
         50.47,
         49.71
       ],
+      "tests/test_action_cargo.py": [
+        11.85
+      ],
       "tests/test_action_install.py": [
         1.77,
         0.71,
@@ -23,7 +26,8 @@
         9.3,
         13.09,
         14.48,
-        14.17
+        14.17,
+        9.27
       ],
       "tests/test_action_javascript.py": [
         9.1,
@@ -49,7 +53,8 @@
       "tests/test_manifest_sources.py": [
         92.2,
         115.76,
-        135.29
+        135.29,
+        85.44
       ]
     },
     "ubuntu-latest / Python 3.15": {
@@ -63,6 +68,9 @@
         49.66,
         43.49,
         49.45
+      ],
+      "tests/test_action_cargo.py": [
+        11.48
       ],
       "tests/test_action_install.py": [
         1.63,
@@ -78,7 +86,6 @@
         39.55
       ],
       "tests/test_action_retry.py": [
-        4.01,
         59.81,
         82.94,
         112.99,
@@ -87,7 +94,8 @@
         167.12,
         205.53,
         165.06,
-        207.35
+        207.35,
+        214.69
       ],
       "tests/test_manifest_sources.py": [
         86.91,
@@ -147,6 +155,9 @@
         52.81,
         50.08
       ],
+      "tests/test_action_cargo.py": [
+        18.3
+      ],
       "tests/test_action_install.py": [
         2.64,
         4.5,
@@ -185,7 +196,6 @@
     },
     "windows-latest / Python 3.14": {
       "tests/test_action_audits.py": [
-        25.73,
         18.3,
         45.15,
         85.34,
@@ -194,7 +204,11 @@
         146.32,
         118.61,
         124.96,
-        123.75
+        123.75,
+        134.19
+      ],
+      "tests/test_action_cargo.py": [
+        39.2
       ],
       "tests/test_action_install.py": [
         7.79,
@@ -243,7 +257,11 @@
         84.66,
         121.66,
         123.57,
-        115.97
+        115.97,
+        138.71
+      ],
+      "tests/test_action_cargo.py": [
+        39.52
       ],
       "tests/test_action_install.py": [
         11.06,
@@ -253,7 +271,8 @@
         46.27,
         34.85,
         34.51,
-        20.89
+        20.89,
+        43.77
       ],
       "tests/test_action_javascript.py": [
         81.63,
@@ -261,7 +280,8 @@
         125.02,
         127.19,
         151.94,
-        162.9
+        162.9,
+        184.71
       ],
       "tests/test_action_retry.py": [
         105.78,
@@ -279,7 +299,8 @@
         135.9,
         269.4,
         289.42,
-        179.81
+        179.81,
+        318.53
       ]
     }
   }
