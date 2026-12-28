@@ -30,9 +30,5 @@
   ".github/workflows/tests.yml": [
     451,
     2556
-  ],
-  "tests/_action_harness.py": [
-    1475,
-    8663
   ]
 }
