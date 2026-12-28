@@ -3,7 +3,7 @@
 _run_action runs the run: steps of action.yml in order, under bash as a
 composite step runs them, each when its if: holds, with fakes only at the
 external boundary: pip-audit (PyPI and the advisory services), python (pip's
-network side) and npm, pnpm and corepack (the registry) as one PATH stub, and
+network side), npm, pnpm, corepack, cargo, cargo-audit and git clone as one PATH stub, and
 sleep, date and timeout (time) as BASH_ENV shell functions sharing a
 fake clock, because a Git Bash PATH stub for sleep never intercepts and the
 real sleep would run the backoff. Everything between them is the script text
@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ACTION = yaml.safe_load((ROOT / 'action.yml').read_text(encoding='utf-8'))
 
 # One double for every executable, told apart by the name it runs under. A
-# JavaScript tool logs each call's directory and pins, then replays the call-th
+# JavaScript or Cargo tool logs each call's directory and pins, then replays the call-th
 # status ("hang" sleeps for real), stdout and stderr files of its plan. Any other
 # call appends "$*" to its tool's log and the sequence log,
 # then replays the call-th "status|payload" line of its tool's plan: status
@@ -35,15 +35,23 @@ ACTION = yaml.safe_load((ROOT / 'action.yml').read_text(encoding='utf-8'))
 _STUB = r"""#!/usr/bin/env bash
 set -e
 case ${0##*/} in
-  npm | pnpm | corepack)
+  npm | pnpm | corepack | cargo | cargo-audit | git)
     tool=${0##*/}
+    if [ "$tool $1" = 'git ls-files' ]; then
+      exec "$REAL_GIT" "$@"
+    fi
     case "$tool $*" in
       'npm audit --json --package-lock-only --offline=false '\
 '--ignore-scripts=true --include=dev --include=optional --include=peer --workspaces=null' \
           | 'npm config get workspace --workspaces=null' | 'pnpm audit --json' | 'pnpm --version' \
           | 'pnpm config get audit --json' \
           | 'corepack enable' | 'corepack install --global pnpm@'* \
-          | 'corepack install -g pnpm@'*) ;;
+          | 'corepack install -g pnpm@'* \
+          | 'cargo update --workspace --locked --manifest-path '* \
+          | 'cargo metadata --no-deps --offline --format-version 1 --manifest-path '* \
+          | 'cargo-audit audit --json --no-fetch --stale --no-yanked --db '*' --file '* \
+          | 'git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 clone --quiet --depth 1 '\
+'https://github.com/RustSec/advisory-db '*) ;;
       *)
         echo "stub: unmodelled call: $tool $*" >&2
         exit 97
@@ -51,7 +59,7 @@ case ${0##*/} in
     esac
     printf '%s\n' "$tool: $*" >> "$SEQUENCE_LOG"
     printf '%s\tdir=%s\t' "$tool $*" "${PWD##*/}" >> "$JS_ENV_LOG"
-    for pin in npm_config_registry npm_config_strict_ssl npm_config_audit_level \
+    for pin in CARGO_NET_RETRY npm_config_registry npm_config_strict_ssl npm_config_audit_level \
         npm_config_ignore_scripts COREPACK_ENABLE_PROJECT_SPEC pnpm_config_registry \
         pnpm_config_strict_ssl pnpm_config_audit_level pnpm_config_ignore_pnpmfile \
         pnpm_config_ignore_scripts pnpm_config_optional pnpm_config_lockfile_dir \
@@ -222,6 +230,7 @@ timeout() {
 }
 """
 
+PLANNED = ('npm', 'pnpm', 'corepack', 'cargo', 'cargo-audit', 'git')
 CLEAN = '0|No known vulnerabilities found'
 INSTALLED = '0|Successfully installed pip-audit'
 
@@ -285,6 +294,9 @@ def _condition(text, steps, failed):
     """
     body = re.fullmatch(r'\$\{\{ (.*) \}\}', text)
     body = body.group(1) if body else text
+    if ' || ' in body:
+        assert ' && ' not in body, f'the harness models no condition {body!r}'
+        return any(_condition(atom, steps, failed) for atom in body.split(' || '))
     holds, status = True, False
     for atom in body.split(' && ') if body else []:
         if atom == '!cancelled()':
@@ -315,19 +327,20 @@ def _write(path, text):
 
 
 def _run_action(tmp_path, files=(), audit_plan=(), pip_plan=(INSTALLED,), js_plans=None,
-                failing_uses=(), event=None, base_files=None, api=None, **inputs):
+                failing_uses=(), event=None, base_files=None, api=None, prepare=None,
+                **inputs):
     """Run the steps of action.yml in order, recording each one's outcome.
 
-    A run: step whose if: holds runs, a uses: step whose if: holds counts as
-    a success, and any other step is skipped. ``files`` maps workspace paths
-    to their text, or names stand-in files. ``js_plans`` maps npm, pnpm and
-    corepack to their calls' (status, stdout, stderr). ``failing_uses`` names
-    the ids of uses: steps that fail when they run. ``event`` is the payload
-    (a push by default), and ``base_files`` the tree of o/r at main, served
-    from a file:// API root holding nothing else unless ``api`` replaces it.
-    A ``base_files`` text of ``-> target`` is a symlink member.
-    ``inputs`` are action inputs by their Python names; the rest keep their
-    action.yml defaults.
+    A run: step whose if: holds runs, and a uses: step whose if: holds
+    succeeds. ``files`` maps workspace paths to their text, or names stand-in
+    files. ``js_plans`` maps npm, pnpm, corepack, cargo, cargo-audit and git's
+    clone to their calls' (status, stdout, stderr). ``failing_uses`` names the
+    ids of uses: steps that fail when they run. ``event`` is the payload (a
+    push by default), and ``base_files`` the tree of o/r at main, served from
+    a file:// API root holding nothing else unless ``api`` replaces it. A
+    ``base_files`` text of ``-> target`` is a symlink member. ``prepare`` gets
+    the written workspace. ``inputs`` are action inputs by their Python names;
+    the rest keep their action.yml defaults.
     """
     assert set(failing_uses) <= {step.get('id') for step in ACTION['runs']['steps']
                                  if 'uses' in step}, failing_uses
@@ -337,14 +350,16 @@ def _run_action(tmp_path, files=(), audit_plan=(), pip_plan=(INSTALLED,), js_pla
         files = {name: f'# stand-in for {name}\n' for name in files}
     for name, text in {'pip/__init__.py': 'raise SystemExit(5)\n', **files}.items():
         _write(workspace / name, text)
+    if prepare:
+        prepare(workspace)
     stubs = tmp_path / 'stubs'
     plans = tmp_path / 'js-plans'
-    for tool in ('npm', 'pnpm', 'corepack'):
+    for tool in PLANNED:
         _write(plans / f'{tool}.count', '0\n')
         for call, (status, out, err) in enumerate((js_plans or {}).get(tool, ()), 1):
             for suffix, text in (('status', f'{status}\n'), ('out', out), ('err', err)):
                 _write(plans / f'{tool}-{call}.{suffix}', text)
-    for tool in ('pip-audit', 'python', 'npm', 'pnpm', 'corepack'):
+    for tool in ('pip-audit', 'python', *PLANNED):
         _write(stubs / tool, _STUB)
         (stubs / tool).chmod(0o755)
     _write(tmp_path / 'bash-env.bash', _TIME_FUNCTIONS)
@@ -376,7 +391,7 @@ def _run_action(tmp_path, files=(), audit_plan=(), pip_plan=(INSTALLED,), js_pla
         values[name.replace('_', '-')] = value
     environment = {key: value for key, value in os.environ.items()
                    if not key.upper().startswith(
-                       ('PIP_', 'NPM_CONFIG_', 'PNPM_CONFIG_', 'COREPACK_'))}
+                       ('PIP_', 'NPM_CONFIG_', 'PNPM_CONFIG_', 'COREPACK_', 'CARGO_', 'GIT_'))}
     environment.update(
         PATH=os.pathsep.join((str(stubs), environment['PATH'])),
         BASH_ENV=str(tmp_path / 'bash-env.bash'),
@@ -385,6 +400,7 @@ def _run_action(tmp_path, files=(), audit_plan=(), pip_plan=(INSTALLED,), js_pla
         GITHUB_API_URL=(tmp_path / 'api').as_uri() if api is None else api,
         RUNNER_TEMP=str(runner_temp),
         REAL_PYTHON=Path(sys.executable).as_posix(),
+        REAL_GIT=Path(shutil.which('git') or 'git').as_posix(),
         FAKE_CLOCK=str(tmp_path / 'clock'),
         CALL_DURATION=str(tmp_path / 'call-duration'),
         PIP_AUDIT_PLAN=str(tmp_path / 'audit-plan.txt'),

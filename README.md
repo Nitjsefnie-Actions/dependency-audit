@@ -8,8 +8,10 @@ checks every resolved version against the PyPI advisory database or OSV. The
 gate fails the build rather than filing an advisory: a red gate someone must
 look at beats a notification that piles up unread.
 
-The same action and job can also audit the workspace's npm or pnpm lockfile;
-see [The npm and pnpm audits](#the-npm-and-pnpm-audits).
+The same action and job can also audit the workspace's npm or pnpm lockfile
+and its Cargo lockfiles; see
+[The npm and pnpm audits](#the-npm-and-pnpm-audits) and
+[The Cargo audit](#the-cargo-audit).
 
 ## Usage
 
@@ -98,7 +100,7 @@ The example column names the consumers that set a non-default value.
 |---|---|---|---|
 | `manifests` | `'requirements*.txt'` | Bash glob patterns, relative to the workspace and separated by spaces or newlines, naming the manifests to audit. A pattern with no glob character (`*`, `?`, `[`) names one file, and the step fails before any pip-audit call when it is missing. | `'requirements*.txt .github/workflows/requirements*.txt'` (comment-ratchet, test-ratchet, pin-guard); `'.github/workflows/requirements*.txt'` (size-ratchet, claim, nitjsefni.eu); `'requirements/*.txt'` (gh-widgets); `'backend/requirements.txt requirements*.txt'` (claudit); `'requirements-dev.txt requirements-release.txt requirements-pip-audit.txt'` (daedalus); `'.github/workflows/requirements-*.txt requirements-*.txt'` (discord-mailbox); `'requirements-dev.txt requirements-test.txt'` (session-parsers, usage-query); the six files by name (docs-hub) |
 | `pip-audit-requirements` | `'requirements-pip-audit.txt'` | Path, relative to the workspace, of the pinned manifest pip-audit itself is installed from. | `'.github/workflows/requirements-pip-audit.txt'` (comment-ratchet, test-ratchet, pin-guard, size-ratchet, claim, nitjsefni.eu); `'requirements/pip-audit.txt'` (gh-widgets); `'requirements-dev.txt'` (discord-mailbox); `'requirements-audit.txt'` (git-coauthorship, docs-hub) |
-| `python-version` | `'3.15'` | The Python that `actions/setup-python` sets up and pip-audit runs on. | `'3.13'` (discord-mailbox, git-coauthorship, session-parsers, session-archivers, usage-query) |
+| `python-version` | `'3.15'` | The Python that `actions/setup-python` sets up, on which pip-audit and the Cargo audit's own script run. | `'3.13'` (discord-mailbox, git-coauthorship, session-parsers, session-archivers, usage-query) |
 | `only-binary` | `'false'` | `'true'` passes `--only-binary=:all:` to the install, so no source build runs. | `'true'` (secret-scan, commit-scopes, freshness, comment-ratchet, test-ratchet, pin-guard, size-ratchet, claim, nitjsefni.eu, gh-widgets) |
 | `require-hashes` | `'false'` | `'true'` passes `--require-hashes` to the install. | `'true'` (discord-mailbox, git-coauthorship, docs-hub) |
 | `install-retry` | `'whole-command'` | How the install is retried; see [The install](#the-install). | `'pip'` (secret-scan, commit-scopes, freshness, pr-gate, gh-widgets); `'none'` (daedalus, discord-mailbox, git-coauthorship, session-parsers, session-archivers, usage-query, docs-hub) |
@@ -110,8 +112,8 @@ The example column names the consumers that set a non-default value.
 | `local-version-manifest` | `''` | A hash-pinned manifest audited on OSV together with the public release of its one local-version wheel pin. | `'requirements-test.txt'` (daedalus) |
 | `sdist-wheels` | `''` | A hash-pinned manifest whose packages are built into wheels from their sdists before any audit. | `'requirements-pyyaml.txt'` (claudit) |
 | `sdist-wheels-for` | `''` | Patterns, as in `manifests`, naming the manifests whose audit takes the `sdist-wheels` packages only from those wheels. | `'backend/requirements.txt requirements-test.txt'` (claudit) |
-| `ignore-vulns` | `''` | Advisory ids to ignore, separated by spaces or newlines. Text from `#` to the end of a line is a comment. Each id becomes `--ignore-vuln <id>` on every invocation. | none in use |
-| `ecosystems` | `'python'` | The audits to run, separated by spaces or newlines, each at most once: `python` (pip-audit, as [The install](#the-install), [What is audited](#what-is-audited) and [Retries](#retries) describe), `npm` (the workspace's `package-lock.json`) and `pnpm` (the workspace's `pnpm-lock.yaml`), never both `npm` and `pnpm`. | `'python npm'` (docs-hub) |
+| `ignore-vulns` | `''` | Advisory ids to ignore, separated by spaces or newlines. Text from `#` to the end of a line is a comment. Each id becomes `--ignore-vuln <id>` on every pip-audit invocation, and the Cargo audit leaves out each advisory whose id or alias is listed. | none in use |
+| `ecosystems` | `'python'` | The audits to run, separated by spaces or newlines, each at most once: `python` (pip-audit, as [The install](#the-install), [What is audited](#what-is-audited) and [Retries](#retries) describe), `cargo` (every tracked `Cargo.lock`; see [The Cargo audit](#the-cargo-audit)), `npm` (the workspace's `package-lock.json`) and `pnpm` (the workspace's `pnpm-lock.yaml`), never both `npm` and `pnpm`. | `'python npm'` (docs-hub) |
 | `node-version` | `'24.24.0'` | The Node that `actions/setup-node` sets up when `npm` or `pnpm` is listed; npm runs as the release that Node bundles. `pnpm` needs a Node that ships corepack, 24 or earlier: Node 25.0.0 stopped distributing it. | none in use |
 | `pnpm-version` | `'12.23.0'` | The pnpm release corepack installs when `pnpm` is listed. A `package.json` whose `packageManager` names another release needs this set to match: under corepack pnpm never switches releases, so it refuses to run unless the workspace sets `pmOnFail` (or `devEngines.packageManager.onFail`) to `warn` or `ignore`, which lets the pinned release run anyway. | none in use |
 
@@ -119,11 +121,12 @@ The example column names the consumers that set a non-default value.
 `'true'` or `'false'`, and `install-retry`, `retry-on` and `audit-retry` only
 their listed values. Any other value fails the action before Python is set
 up, naming the input and the values it accepts. These inputs, and every other
-one above `ecosystems`, are read only when `ecosystems` lists `python`.
+one above `ecosystems`, are read only when `ecosystems` lists `python`, but
+for `python-version` and `ignore-vulns`, which `cargo` reads too.
 
 An `ecosystems` value that is empty, names anything else, repeats a value or
 lists both `npm` and `pnpm` fails the action the same way, before any setup
-step: `input ecosystems must be one of: python npm pnpm (got '<value>')`.
+step: `input ecosystems must be one of: python cargo npm pnpm (got '<value>')`.
 
 ## The install
 
@@ -562,6 +565,68 @@ output can start a workflow command, end a line, or carry a percent sign or a
 colon into the log. The action's own messages and counts print as they are,
 and the Python audit's output is unchanged.
 
+## The Cargo audit
+
+With `cargo` in `ecosystems`, [cargo-audit](https://github.com/rustsec/rustsec/tree/main/cargo-audit)
+checks every package of every `Cargo.lock` git tracks in the workspace, at any
+depth, against the [RustSec advisories](https://rustsec.org/). As with the
+JavaScript audits, it runs even when another ecosystem's audit failed. Every
+lockfile is judged before the step fails, so one run names every finding.
+
+**The tools.** `taiki-e/install-action`, pinned by commit, downloads the
+cargo-audit release its own manifest names and checks it against the SHA-256
+recorded there; with `fallback: none` it never builds one. `cargo` is the
+runner's own, as GitHub's runners ship it. A job that needs another toolchain
+installs it, as the default one, before this action.
+
+**No code of the repository runs.** Nothing is built and no crate is
+downloaded. cargo reads `.cargo/config.toml`, rustup `rust-toolchain.toml` and
+cargo-audit `.cargo/audit.toml` from the working directory and its parents, and
+each could name a program to run or an advisory to skip, so all of them run in
+an empty directory under `$RUNNER_TEMP` and are given the workspace's files by
+path. A repository whose manifests need a setting from its own
+`.cargo/config.toml`, such as a private registry's index, passes it to the job
+as the `CARGO_*` environment variable cargo reads for it; without it the audit
+fails.
+
+**The advisories** are a fresh shallow clone of
+`https://github.com/RustSec/advisory-db` for each run, up to 3 attempts 30
+seconds apart. A transfer slower than 1000 bytes a second for a minute has failed.
+Each failure prints git's message. A repository that is not found, a rejected
+certificate and any 4xx but 429 fail at once. After the last attempt the step
+prints
+`the RustSec advisories could not be fetched on attempt <n> of 3 — the lockfiles were NOT audited, so this run reports nothing about them`
+and fails.
+
+**Each lockfile** passes three checks:
+
+1. `cargo update --workspace --locked` on the `Cargo.toml` beside it, which
+   changes nothing and fails when the lockfile is missing, unreadable or not
+   what the manifests of its workspace need. It asks the package index, and
+   cargo itself retries a connection failure, a 429 or a 5xx, 8 times
+   (`CARGO_NET_RETRY`). A failure prints
+   `cargo update --workspace --locked exited <code>: cargo did not confirm that <lockfile> is there, readable and in step with its Cargo.toml`
+   and cargo's message.
+2. `cargo metadata --no-deps --offline`, which names the workspace. A lockfile
+   that is not at its workspace's root is one cargo does not use, and fails.
+3. `cargo-audit audit --json --no-fetch --stale --no-yanked` with the fetched
+   advisories. Each finding prints as
+   `  <crate> <version>: <title> (patched <versions>) <RUSTSEC id>`, or
+   `(no patched version)`, below a line with their number. A report that is
+   missing or cannot be read fails as `NOT audited`, whatever the exit status.
+
+The step also fails when git tracks no `Cargo.lock`, and for every tracked
+`Cargo.toml` that no tracked lockfile covers, printing
+`<manifest>: no tracked Cargo.lock covers this manifest, so its dependencies were NOT audited`.
+A manifest is covered when it is a member of a lockfile's workspace, or when
+the lockfile holds a crate of its name and version as a local one outside the
+workspace, as it does a `path` or `[patch]` crate.
+
+RustSec's informational advisories (unmaintained, unsound and notice) and
+yanked versions are not vulnerabilities and are not reported. Names, titles and
+the tools' messages print through
+[the output filter](#the-npm-and-pnpm-audits) of the JavaScript audits.
+
 ## An advisory with no fix yet
 
 Add its id to `ignore-vulns` with a `#` comment on the same line naming the
@@ -571,6 +636,9 @@ advisory, why it cannot be fixed yet, and what would clear it:
           ignore-vulns: |
             PYSEC-0000-00  # example: no fixed release; clears when 2.1 ships
 ```
+
+The Cargo audit reads the same list: a `RUSTSEC` id, or the CVE or GHSA id of
+the same advisory.
 
 For pnpm, list the GHSA id under `auditConfig.ignoreGhsas` in
 `pnpm-workspace.yaml`, which pnpm reads from the audited workspace. pnpm 12
