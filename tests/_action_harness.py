@@ -192,7 +192,10 @@ exit "$status"
 # Time: sleep logs and advances the fake clock, date reads it, and timeout
 # runs its command for the duration the stub reported, killing it (status
 # 124) at the limit; as in GNU timeout, a limit of 0 never kills.
-_TIME_FUNCTIONS = r"""_fake_clock_advance() {
+_TIME_FUNCTIONS = r"""git() {  # Git Bash puts its own git before any on PATH
+  "$FAKE_GIT" "$@"
+}
+_fake_clock_advance() {
   printf '%s\n' "$(( $(cat "$FAKE_CLOCK") + $1 ))" > "$FAKE_CLOCK"
 }
 sleep() {
@@ -401,7 +404,7 @@ def _run_action(tmp_path, files=(), audit_plan=(), pip_plan=(INSTALLED,), js_pla
         RUNNER_TEMP=str(runner_temp),
         REAL_PYTHON=Path(sys.executable).as_posix(),
         REAL_GIT=Path(shutil.which('git') or 'git').as_posix(),
-        FAKE_CLOCK=str(tmp_path / 'clock'),
+        FAKE_CLOCK=str(tmp_path / 'clock'), FAKE_GIT=(stubs / 'git').as_posix(),
         CALL_DURATION=str(tmp_path / 'call-duration'),
         PIP_AUDIT_PLAN=str(tmp_path / 'audit-plan.txt'),
         PIP_AUDIT_COUNT=str(tmp_path / 'audit.count'),
