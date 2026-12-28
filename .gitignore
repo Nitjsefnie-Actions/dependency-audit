@@ -8,11 +8,13 @@
 !action.yml
 !pip_audit.sh
 !lockfile_audit.mjs
+!cargo_audit.py
 !manifest_sources.py
 !tests/
 tests/*
 !tests/_action_harness.py
 !tests/test_action_audits.py
+!tests/test_action_cargo.py
 !tests/test_action_install.py
 !tests/test_action_retry.py
 !tests/test_action_javascript.py

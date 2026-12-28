@@ -131,7 +131,7 @@ def test_a_refused_ecosystems_value_fails_before_any_setup(tmp_path, value):
     # A workspace file named npm would let an unquoted glob expand to it.
     run = _run_action(tmp_path, ('requirements.txt', 'npm'), [CLEAN], ecosystems=value)
     assert (run.returncode, run.failed_step, run.sequence) == (1, 0, [])
-    assert run.stderr == f"input ecosystems must be one of: python npm pnpm (got '{value}')\n"
+    assert run.stderr == f"input ecosystems must be one of: python cargo npm pnpm (got '{value}')\n"
     assert set(list(run.outcomes.values())[1:]) == {'skipped'}
 
 
@@ -148,7 +148,9 @@ def test_each_listed_ecosystem_selects_exactly_its_steps(tmp_path, ecosystems, p
     assert run.returncode == 0, run.stdout + run.stderr
     assert run.outcomes == {'Validate the inputs': 'success', 'Set up Python': python,
                             SOURCES_STEP: python, PIP_STEP: python, 'Set up Node': node,
-                            'Install pnpm': pnpm, AUDIT_STEP: node}
+                            'Install pnpm': pnpm, AUDIT_STEP: node,
+                            'Install cargo-audit': 'skipped',
+                            'Audit the Cargo lockfiles': 'skipped'}
     audits = ([f'pnpm: {PNPM[5:]}'] if pnpm == 'success'
               else [f'npm: {NPM[4:]}'] if node == 'success' else [])
     assert [line for line in calls(run) if ': audit ' in line] == audits
