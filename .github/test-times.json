@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "cells": {
-    "ubuntu-latest / Python 3.14": {
+    "ubuntu-latest-py3.14": {
       "tests/test_action_audits.py": [
         22.86,
         36.29,
@@ -66,7 +66,7 @@
         154.88
       ]
     },
-    "ubuntu-latest / Python 3.15": {
+    "ubuntu-latest-py3.15": {
       "tests/test_action_audits.py": [
         2.99,
         22.55,
@@ -124,7 +124,7 @@
         153.61
       ]
     },
-    "macos-latest / Python 3.14": {
+    "macos-latest-py3.14": {
       "tests/test_action_audits.py": [
         8.16,
         28.59,
@@ -177,7 +177,7 @@
         135.91
       ]
     },
-    "macos-latest / Python 3.15": {
+    "macos-latest-py3.15": {
       "tests/test_action_audits.py": [
         10.66,
         15.82,
@@ -239,7 +239,7 @@
         139.68
       ]
     },
-    "windows-latest / Python 3.14": {
+    "windows-latest-py3.14": {
       "tests/test_action_audits.py": [
         45.15,
         85.34,
@@ -299,7 +299,7 @@
         378.69
       ]
     },
-    "windows-latest / Python 3.15": {
+    "windows-latest-py3.15": {
       "tests/test_action_audits.py": [
         21.95,
         90.28,
