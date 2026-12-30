@@ -122,7 +122,7 @@ jobs:
         # rule that exists only in prose is one nobody has to obey. In this
         # job for the freshness step's reason above, and after it: both
         # compare the head against freshly fetched main.
-        uses: Nitjsefnie-Actions/commit-scopes@8de5cf8631e2cbb0069ebf840918c07ff5f05f74 # v1.1.0
+        uses: Nitjsefnie-Actions/commit-scopes@20534b5fc127f996cc0877dadd829f4b81f15af8 # v1.1.1
 
       - name: Install actionlint
         # Downloaded and checksum-verified rather than piped from the
