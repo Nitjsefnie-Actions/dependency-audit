@@ -12,6 +12,7 @@
 !cargo_audit.sh
 !findings.py
 !manifest_sources.py
+!other_platforms.py
 !tests/
 tests/*
 !tests/_action_harness.py

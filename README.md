@@ -226,6 +226,24 @@ beside unhashed ones switches that run to hash mode, which fails on the
 hashes the others do not carry. Each manifest is consumed by its own install,
 so each is audited the way that install consumes it.
 
+**Requirements for another platform.** pip-audit resolves for the runner alone,
+so it says nothing about a requirement whose marker is false there, such as
+`colorama==0.4.6 ; sys_platform == 'win32'` on Linux. Right after each audit of
+the list above, those requirements of the same file, and of the files it
+includes through `-r`, are audited by a call of their own:
+`pip-audit --progress-spinner off <audit-options> --no-deps --disable-pip --requirement <file>`,
+where `<file>` is under `$RUNNER_TEMP` and holds their pins without markers or
+hashes, and is printed before its audit. `--require-hashes` is left out of
+`<audit-options>`, and those of `local-version-manifest` are looked up on OSV.
+Nothing is resolved, because a package for another platform may have no file
+that installs on the runner, so a dependency such a package brings in is
+audited only when the file pins it too, as a compiled lockfile does. A name
+pinned to several versions takes one call for each. A wheel URL counts as a pin
+of the version in its file name. A requirement with no `==` pin has no version
+to look up and prints as
+`NOT audited: <file>: '<requirement>': its marker is false on this runner, and it has no == pin to look up`,
+which does not fail the step.
+
 ## Package sources a pull request adds
 
 A requirements file can name where pip finds a package as well as which one. A

@@ -205,8 +205,7 @@ def read_workspace(path):
         return handle.read()
 
 
-def pyproject_entries(data, project, extras):
-    """pyproject.toml's direct references the audit reads."""
+def pyproject_requirements(data, project, extras):
     if data is None or not (project or extras):
         return []
     try:
@@ -217,8 +216,13 @@ def pyproject_entries(data, project, extras):
     lines = list(table.get('dependencies', [])) if project else []
     for group in (table.get('optional-dependencies', {}).values() if extras else ()):
         lines += group
-    lines = [' '.join(line.split()) for line in lines]
-    return [Entry('pyproject.toml', line, PATH, line, False) for line in lines if '@' in line]
+    return [' '.join(line.split()) for line in lines]
+
+
+def pyproject_entries(data, project, extras):
+    """pyproject.toml's direct references the audit reads."""
+    return [Entry('pyproject.toml', line, PATH, line, False)
+            for line in pyproject_requirements(data, project, extras) if '@' in line]
 
 
 def convert(requirement):

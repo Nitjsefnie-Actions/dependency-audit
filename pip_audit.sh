@@ -166,6 +166,28 @@ run_pip_audit() {
   fi
   return "$call_status"
 }
+# For derived files, which carry no hashes.
+derived_options=()
+for option in "${audit_options[@]}"; do
+  case $option in
+    --require-hashes | --disable-pip | --no-deps) ;;
+    *) derived_options+=("$option") ;;
+  esac
+done
+# audit_others FILE SOURCE OPTION...: the pins other_platforms.py writes, which
+# are not resolved, as another platform's package may not install here.
+audit_others() {
+  local file=$1 source=$2 pins call_options
+  shift 2
+  rm -f "$RUNNER_TEMP"/dependency-audit-others-*.txt
+  python -I "$DEPENDENCY_AUDIT_ACTION_PATH/other_platforms.py" "$file"
+  call_options=("${derived_options[@]}" "$@" --no-deps --disable-pip)
+  for pins in "$RUNNER_TEMP"/dependency-audit-others-*.txt; do
+    echo "auditing the pins of $file whose marker is false on this runner:"
+    cat "$pins"
+    audit "the pins of $file whose marker is false on this runner" pip_audit --requirement "$pins"
+  done
+}
 audit_local_pair() {
   pip_audit --vulnerability-service osv --requirement "$local_manifest" &&
     pip_audit --vulnerability-service osv --no-deps --disable-pip --requirement "$derived"
@@ -270,8 +292,7 @@ audit() {
 # The extra audits manifest_sources.py planned: requirements behind a package
 # source line the pull request adds, against the base branch's own sources.
 # They run before any audit of a pull-request-named source, whose build code
-# could change what a later audit sees. The derived files carry no hashes and
-# must be resolved, so the three options that need the original file stay off.
+# could change what a later audit sees.
 sources=$RUNNER_TEMP/dependency-audit-sources
 base_files=()
 base_labels=()
@@ -283,13 +304,7 @@ if [ -f "$sources/audits.txt" ]; then
 fi
 audit_against_base() {
   auditor=$1
-  call_options=()
-  for option in "${audit_options[@]}"; do
-    case $option in
-      --require-hashes | --disable-pip | --no-deps) ;;
-      *) call_options+=("$option") ;;
-    esac
-  done
+  call_options=("${derived_options[@]}")
   index=0
   while [ "$index" -lt "${#base_files[@]}" ]; do
     echo "auditing ${base_labels[$index]} against the base branch's sources"
@@ -342,10 +357,12 @@ source=pyproject.toml
 if [ "$DEPENDENCY_AUDIT_PROJECT" = true ]; then
   echo "auditing the project (pyproject.toml)"
   audit "the project (pyproject.toml)" pip_audit .
+  audit_others pyproject.toml pyproject.toml
 fi
 if [ "$DEPENDENCY_AUDIT_PYPROJECT_EXTRAS" = true ]; then
   echo "auditing $extras"
   audit "$extras" pip_audit --requirement "$extras"
+  audit_others "$extras" pyproject.toml
 fi
 source=
 for manifest in "${manifests[@]}"; do
@@ -357,6 +374,7 @@ for manifest in "${manifests[@]}"; do
   done
   echo "auditing $manifest"
   audit "$manifest" pip_audit --requirement "$manifest"
+  audit_others "$manifest" "$manifest"
 done
 with_wheels=0
 if [ -n "$local_manifest" ]; then
@@ -367,5 +385,6 @@ if [ -n "$local_manifest" ]; then
     cat "$out" >&2
     exit 1
   fi
+  audit_others "$local_manifest" "$local_manifest" --vulnerability-service osv
 fi
 exit "$found"

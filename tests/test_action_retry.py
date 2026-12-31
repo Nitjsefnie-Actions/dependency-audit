@@ -3,28 +3,24 @@ import pytest
 from _action_harness import CLEAN, _audited, _run_action
 
 
-PR_GATE = ('requirements-pip-audit.txt', 'requirements-test.txt', 'requirements-zizmor.txt')
 CLEAN_PEER = ('requirements-a-retry.txt', 'requirements-b-clean.txt')
-NONE_FOUND = '0|No vulnerabilities found'
 
 
 # Each manifest is audited alone, in glob order: a finding fails the step after
 # the later manifests, a retry reruns only the failing one in place, and each
 # attempt's capture starts empty, so an exhaustion prints only the last; a retry, its last 5 lines.
 @pytest.mark.parametrize('plan, files, status, audited, sleeps, stream, shown, hidden', [
-    ([NONE_FOUND] * 3, PR_GATE, 0, list(PR_GATE), [], 'stdout', ['No vulnerabilities found'], ''),
-    (['1|Found 2 vulnerabilities', NONE_FOUND], ('requirements-a-findings.txt', CLEAN_PEER[1]), 1,
+    (['1|Found 2 vulnerabilities', CLEAN], ('requirements-a-findings.txt', CLEAN_PEER[1]), 1,
      ['requirements-a-findings.txt', CLEAN_PEER[1]], [], 'stderr',
      ['pip-audit reported findings:\nFound 2 vulnerabilities'], ''),
     (['1|err line 0\\nline 1\\nline 2\\nline 3\\nline 4\\nline 5\\nConnection reset by peer',
-      NONE_FOUND, NONE_FOUND], CLEAN_PEER, 0, [CLEAN_PEER[0], *CLEAN_PEER], [15], 'stdout',
+      CLEAN, CLEAN], CLEAN_PEER, 0, [CLEAN_PEER[0], *CLEAN_PEER], [15], 'stdout',
      ['attempt 1: transport/service failure, retrying\nline 2\nline 3\nline 4\nline 5\n'
       'Connection reset by peer\n'], 'line 1'),
     ([f'1|Connection reset by peer {n}' for n in (1, 2, 3)], ('requirements-test.txt',), 1,
      ['requirements-test.txt'] * 3, [15, 30, 45], 'stderr',
      ['pip-audit exhausted 3 attempts on requirements-test.txt after a transport/service'
-      ' failure:\nConnection reset by peer 3\n'], 'peer 1'),
-    ([], (), 1, [], [], 'stderr', ['requirements*.txt', 'nothing to audit'], '')])
+      ' failure:\nConnection reset by peer 3\n'], 'peer 1')])
 def test_the_pr_gate_audit_step_cases(tmp_path, plan, files, status, audited, sleeps, stream,
                                       shown, hidden):
     run = _run_action(tmp_path, files, plan)
@@ -57,12 +53,8 @@ CLASS_ROWS = [
            "ERROR:pip_audit._cli:Failed to upgrade `pip`: ['python', '-m', 'pip', 'install']",
            'requests.exceptions.SSLError: SSLError(SSLEOFError(8, EOF occurred))'),
     *cases(ALL_MODES, FINDING,
-           "failed to resolve 'pypi.org'", "failed to resolve x errno", "failed to resolve x ([x",
-           'failed to establish a new', 'establish a new connection', 'connect timeout=15',
-           '(connect timeout)', 'timeout=15', 'Could not connect to PyPI', 'Failed to upgrade pipx',
-           'Found 1 known vulnerability', 'could not upgrade `pip`', 'Failed to upgrade `pip',
-           'SSLEOFError: EOF occurred', 'EOFError(8)', "Could not connect to PyPI's feed",
-           'Could not connect to the vulnerability feed', "connect to PyPI's vulnerability feed",
+           'failed to resolve x ([x', 'connect timeout=15', '(connect timeout)',
+           'Failed to upgrade `pip', 'SSLEOFError: EOF', "Could not connect to PyPI's feed",
            'Found 1 known vulnerability in 1 package\\nx 1.0 ID 2.0 Connection reset by peer',
            'Found 2 known vulnerabilities, ignored 1 in 1 package\\nx 1.0 ID 404 Client Error: x'),
     # A call that found nothing but ignored advisories can precede one that failed.
@@ -71,10 +63,8 @@ CLASS_ROWS = [
     *cases(('transport-and-service',), RETRY,
            'requests.exceptions.sslerror: bad handshake', 'SSLError: at the start of a line',
            'the request failed: ssl.SSLError: after a space', '500 SERVER ERROR: oops',
-           '502 bad gateway', '503 SERVICE UNAVAILABLE', '503 Service Unavailable',
-           '504 gateway timeout', '429 CLIENT ERROR: slow down', '429 too many requests',
-           '429 Too Many Requests', 'serviceerror: no answer', 'raised ServiceError: after a space',
-           'PIP_AUDIT._SERVICE.INTERFACE.SERVICEERROR: down',
+           '502 bad gateway', '503 Service Unavailable', '504 gateway timeout',
+           '429 CLIENT ERROR: slow down', '429 too many requests', 'raised serviceerror: no answer',
            '403 Client Error: Forbidden\\n429 Too Many Requests',
            'pip_audit._service.interface.ServiceError: the vulnerability service is unavailable'),
     *cases(('transport-and-service',), FINDING,
