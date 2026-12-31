@@ -730,4 +730,7 @@ A released pin would keep testing the previous implementation.
 The coverage report uses the `ubuntu-latest-py3.15` cell. This label
 also keys the run times in `.github/test-times.json`.
 
-See the [Code of Conduct](CODE_OF_CONDUCT.md).
+See the [Code of Conduct](CODE_OF_CONDUCT.md), and [SECURITY.md](SECURITY.md)
+for private vulnerability reporting.
+
+Licensed under [MITNC-1.1](LICENSE) (MIT + No Capture). It gives the MIT permissions to everyone except the AI labs its section 2 excludes, and is source-available, not OSI open source. Versions published under MIT stay under [MIT](LICENSES/MIT.txt).

@@ -5,6 +5,7 @@
 !LICENSES/
 !LICENSES/MIT.txt
 !README.md
+!SECURITY.md
 !action.yml
 !pip_audit.sh
 !lockfile_audit.mjs
