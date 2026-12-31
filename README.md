@@ -67,6 +67,14 @@ jobs:
           file-issues: 'true'
 ```
 
+The repository also needs the manifest `pip-audit-requirements` names, which
+pins the pip-audit to install; at the default it is `requirements-pip-audit.txt`:
+
+```
+# Dependabot's pip ecosystem keeps this current.
+pip-audit==2.10.1
+```
+
 The action takes no secret. It uses the job's `github.token` to read the base
 branch on a pull request or merge group (see
 [Package sources a pull request adds](#package-sources-a-pull-request-adds))
@@ -106,7 +114,7 @@ The example column names the consumers that set a non-default value.
 | Input | Default | Effect | Non-default example |
 |---|---|---|---|
 | `manifests` | `'requirements*.txt'` | Bash glob patterns, relative to the workspace and separated by spaces or newlines, naming the manifests to audit. A pattern with no glob character (`*`, `?`, `[`) names one file, and the step fails before any pip-audit call when it is missing. | `'requirements*.txt .github/workflows/requirements*.txt'` (comment-ratchet, test-ratchet, pin-guard); `'.github/workflows/requirements*.txt'` (size-ratchet, claim, nitjsefni.eu); `'requirements/*.txt'` (gh-widgets); `'backend/requirements.txt requirements*.txt'` (claudit); `'requirements-dev.txt requirements-release.txt requirements-pip-audit.txt'` (daedalus); `'.github/workflows/requirements-*.txt requirements-*.txt'` (discord-mailbox); `'requirements-dev.txt requirements-test.txt'` (session-parsers, usage-query); the six files by name (docs-hub) |
-| `pip-audit-requirements` | `'requirements-pip-audit.txt'` | Path, relative to the workspace, of the pinned manifest pip-audit itself is installed from. | `'.github/workflows/requirements-pip-audit.txt'` (comment-ratchet, test-ratchet, pin-guard, size-ratchet, claim, nitjsefni.eu); `'requirements/pip-audit.txt'` (gh-widgets); `'requirements-dev.txt'` (discord-mailbox); `'requirements-audit.txt'` (git-coauthorship, docs-hub) |
+| `pip-audit-requirements` | `'requirements-pip-audit.txt'` | Path, relative to the workspace, of the pinned manifest pip-audit itself is installed from. The step fails before any install when it is missing. | `'.github/workflows/requirements-pip-audit.txt'` (comment-ratchet, test-ratchet, pin-guard, size-ratchet, claim, nitjsefni.eu); `'requirements/pip-audit.txt'` (gh-widgets); `'requirements-dev.txt'` (discord-mailbox); `'requirements-audit.txt'` (git-coauthorship, docs-hub) |
 | `python-version` | `'3.15'` | The Python that `actions/setup-python` sets up, on which pip-audit and the Cargo audit's own script run. | `'3.13'` (discord-mailbox, git-coauthorship, session-parsers, session-archivers, usage-query) |
 | `only-binary` | `'false'` | `'true'` passes `--only-binary=:all:` to the install, so no source build runs. | `'true'` (secret-scan, commit-scopes, freshness, comment-ratchet, test-ratchet, pin-guard, size-ratchet, claim, nitjsefni.eu, gh-widgets) |
 | `require-hashes` | `'false'` | `'true'` passes `--require-hashes` to the install. | `'true'` (discord-mailbox, git-coauthorship, docs-hub) |
@@ -444,6 +452,9 @@ and its findings are then neither in the report below nor filed.
   a killed attempt is retryable. After a retryable failure the step pauses 5,
   10, 20, 40 ... seconds, doubling, and starts another attempt only while the
   time since the first attempt plus the next pause stays within 75 seconds.
+  The `timeout` command keeps the limit, or the action's own Node script on a
+  runner without it, such as a stock macOS. A runner with neither fails the
+  step before any install.
 
 When the schedule allows no further attempt, the step prints
 `pip-audit exhausted <n> attempts on <manifest> after a transport/service failure:`

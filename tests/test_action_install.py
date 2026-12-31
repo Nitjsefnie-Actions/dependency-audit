@@ -3,8 +3,6 @@ import pytest
 from _action_harness import CLEAN, INSTALLED, _run_action
 
 
-# --- The install (rules 1 to 3). ---
-
 @pytest.mark.parametrize('inputs, options', [
     ({'sdist_wheels_for': '*.txt'}, []), ({'only_binary': 'true'}, ['--only-binary=:all:']),
     ({'require_hashes': 'true', 'only_binary': 'true',
@@ -12,9 +10,9 @@ from _action_harness import CLEAN, INSTALLED, _run_action
      ['--require-hashes', '--only-binary=:all:'])])
 def test_the_install_reads_the_pip_audit_manifest_with_the_chosen_options(
         tmp_path, inputs, options):
-    run = _run_action(tmp_path, ('requirements.txt',), [CLEAN], **inputs)
+    manifest = inputs.get('pip_audit_requirements', 'pip-audit.txt')
+    run = _run_action(tmp_path, ('requirements.txt', manifest), [CLEAN], **inputs)
     assert run.returncode == 0, run.stderr
-    manifest = inputs.get('pip_audit_requirements', 'requirements-pip-audit.txt')
     assert run.pips == [['-m', 'pip', 'install', *options, '-r', manifest]]
     assert run.sequence[0].startswith('python: ')
     assert run.audit_env == ['PIP_FIND_LINKS=unset PIP_ONLY_BINARY=unset']
@@ -41,10 +39,9 @@ def test_whole_command_retries_with_doubling_pauses_within_300_seconds(
 def test_pip_and_none_install_once(tmp_path, install_retry, options):
     run = _run_action(tmp_path, ('requirements.txt',), [CLEAN], ['3|err down', INSTALLED],
                       install_retry=install_retry, only_binary='true')
-    assert run.returncode == 3
-    assert run.pips == [['-m', 'pip', 'install', '--only-binary=:all:', *options,
-                         '-r', 'requirements-pip-audit.txt']]
-    assert run.sleeps == [] and run.audits == []
+    assert (run.returncode, run.sleeps, run.audits) == (3, [], [])
+    assert run.pips == [['-m', 'pip', 'install', '--only-binary=:all:', *options, '-r',
+                         'pip-audit.txt']]
 
 
 @pytest.mark.parametrize('name, accepted', [
@@ -59,3 +56,9 @@ def test_an_invalid_input_fails_before_the_install(tmp_path, name, accepted, val
     assert (run.returncode, run.failed_step) == (1, 0)
     assert f'input {name} must be one of: {accepted}' in run.stderr
     assert run.pips == [] and run.audits == []
+
+
+def test_a_missing_pip_audit_manifest_fails_before_the_install_naming_the_input(tmp_path):
+    run = _run_action(tmp_path, ('requirements.txt',), pip_audit_requirements='none.txt')
+    assert (run.returncode, run.pips, run.sleeps) == (1, [], [])
+    assert 'input pip-audit-requirements names none.txt, which does not exist' in run.stderr

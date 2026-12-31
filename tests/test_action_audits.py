@@ -2,7 +2,8 @@
 from pathlib import Path
 
 import pytest
-from _action_harness import CLEAN, INSTALLED, _audited, _requirements, _run_action
+from _action_harness import (
+    _TIME_FUNCTIONS, CLEAN, INSTALLED, _audited, _requirements, _run_action)
 
 
 # --- Manifest expansion (rule 4) and progress (rule 13). ---
@@ -175,6 +176,19 @@ def test_the_local_version_pair_is_one_attempt(
     assert [argv[-1] for argv in run.audits] == [names[call] for call in audited.split()]
     assert (run.returncode, run.timeouts, run.sleeps) == (bool(refusal), timeouts, sleeps)
     assert refusal in run.stderr
+
+
+# The file's 44 seconds leave the release one, after which node really kills it.
+@pytest.mark.parametrize('missing, status, audits, shown', [
+    ('timeout', 0, 5, 'pip-audit was still running 45 seconds into the attempt; killed'),
+    ('timeout|node', 1, 0, "input audit-retry 'window' needs the timeout command or Node")])
+def test_window_without_the_timeout_command_uses_node_or_names_what_it_needs(
+        tmp_path, monkeypatch, missing, status, audits, shown):
+    monkeypatch.setattr('_action_harness._TIME_FUNCTIONS', _TIME_FUNCTIONS +
+                        f'command() {{ [[ ! $2 =~ ^({missing})$ ]]; }}\n')
+    run = run_local(tmp_path, [CLEAN, '0@44|x', 'hang|', CLEAN, CLEAN], audit_retry='window')
+    assert (run.returncode, len(run.audits), run.timeouts) == (status, audits, []), run.stderr
+    assert shown in run.stdout + run.stderr
 
 
 SDIST_MANIFEST = '''PyYAML==6.0.2 \\
