@@ -202,7 +202,7 @@ def test_unchanged_source_lines_and_other_events_audit_as_without_a_payload(
     (tmp_path / 'push').mkdir()
     push = _run_action(tmp_path / 'push', head, [CLEAN] * 2, **inputs)
     assert (run.returncode, run.sleeps) == (0, []) and run.sequence == push.sequence == [
-        'python: -m pip install -r requirements-pip-audit.txt',
+        'python: -m pip install -r pip-audit.txt',
         *['pip-audit: --progress-spinner off .'] * bool(inputs),
         'pip-audit: --progress-spinner off --requirement requirements.txt']
 

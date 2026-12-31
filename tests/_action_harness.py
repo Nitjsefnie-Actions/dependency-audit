@@ -165,10 +165,7 @@ payload=${line#*|}
 duration=0
 case $status in
   hang)
-    if [ "${FAKE_TIMEOUT_LIMIT:-0}" -eq 0 ]; then
-      echo "stub: a hanging call with no timeout never ends" >&2
-      exit 96
-    fi
+    [ "${FAKE_TIMEOUT_LIMIT:-0}" -ne 0 ] || exec sleep 600
     duration=999999
     status=0
     ;;
@@ -398,6 +395,9 @@ def _run_action(tmp_path, files=(), audit_plan=(), pip_plan=(INSTALLED,), js_pla
     for name, value in inputs.items():
         assert name.replace('_', '-') in values, name
         values[name.replace('_', '-')] = value
+    if not {'pip_audit_requirements', 'requirements-pip-audit.txt'} & {*inputs, *files}:
+        values['pip-audit-requirements'] = 'pip-audit.txt'  # which no default pattern matches
+        _write(workspace / 'pip-audit.txt', 'pip-audit\n')
     environment = {key: value for key, value in os.environ.items()
                    if not key.upper().startswith(
                        ('PIP_', 'NPM_CONFIG_', 'PNPM_CONFIG_', 'COREPACK_', 'CARGO_', 'GIT_'))}

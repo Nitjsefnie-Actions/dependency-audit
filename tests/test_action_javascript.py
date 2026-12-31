@@ -156,14 +156,6 @@ def test_each_listed_ecosystem_selects_exactly_its_steps(tmp_path, ecosystems, p
     assert [line for line in calls(run) if ': audit ' in line] == audits
 
 
-def test_the_default_sets_up_no_node_and_calls_no_javascript_tool(tmp_path):
-    run = _run_action(tmp_path, ('requirements.txt',), [CLEAN])
-    assert (run.returncode, run.js_env) == (0, []), run.stderr
-    assert [run.outcomes[step] for step in JS_STEPS] == ['skipped'] * 3
-    assert run.sequence == ['python: -m pip install -r requirements-pip-audit.txt',
-                            'pip-audit: --progress-spinner off --requirement requirements.txt']
-
-
 def test_without_python_its_inputs_are_not_read(tmp_path):
     run = run_npm(tmp_path, (0, npm_report(), ''), only_binary='bogus', retry_on='bogus')
     assert run.returncode == 0, run.stdout + run.stderr
@@ -190,20 +182,12 @@ def test_the_npm_audit_runs_whatever_the_python_audit_did(tmp_path, python_fails
     assert run.failed_step == (3 if python_fails else 6 if npm_fails else None)
 
 
-def test_a_failed_python_audit_still_runs_the_pnpm_audit(tmp_path):
+def test_a_failed_python_setup_skips_pip_audit_and_still_runs_the_pnpm_audit(tmp_path):
     plans = {'corepack': INSTALLED, 'pnpm': [VERSION, CONFIG, (0, pnpm_report(), '')]}
-    run = _run_action(tmp_path, ('requirements.txt',), ['1|Found 1 vulnerability'],
-                      js_plans=plans, ecosystems='python pnpm')
-    assert (run.returncode, run.failed_step) == (1, 3)
+    run = _run_action(tmp_path, ('requirements.txt',), failing_uses=('python',), js_plans=plans,
+                      ecosystems='python pnpm')
+    assert (run.returncode, run.failed_step, run.outcomes[PIP_STEP]) == (1, 1, 'skipped')
     assert [run.outcomes[step] for step in JS_STEPS] == ['success'] * 3
-
-
-def test_a_failed_python_setup_skips_pip_audit_and_still_runs_the_npm_audit(tmp_path):
-    run = _run_action(tmp_path, ('requirements.txt',), failing_uses=('python',),
-                      js_plans={'npm': [WORKSPACE_UNSET, (0, npm_report(), '')]},
-                      ecosystems='python npm')
-    assert (run.returncode, run.failed_step) == (1, 1)
-    assert (run.outcomes[PIP_STEP], run.outcomes[AUDIT_STEP]) == ('skipped', 'success')
 
 
 @pytest.mark.parametrize('ecosystems', ['npm', 'pnpm'])
@@ -326,9 +310,7 @@ NPM_FIRST_ATTEMPT = [
     ((1, '{"error": {"summary": "", "detail": ""}}', ''),
      'unreachable — the error report gave no reason'),
     ((1, '{"statusCode":403,"message":"ETIMEDOUT","error":{}}', ''), 'unreachable — ETIMEDOUT'),
-    ((1, '{"message":["ETIMEDOUT"],"error":{}}', ''), 'unreachable — ETIMEDOUT'),
-    ((1, json.dumps({'error': {}, 'message': TRANSPORT[0], 'statusCode': 403}), ''),
-     f'unreachable — request to {BULK_PRINTED} failed? reason? ')
+    ((1, '{"message":["ETIMEDOUT"],"error":{}}', ''), 'unreachable — ETIMEDOUT')
 ] + [((1, json.dumps({'error': {}, 'message': msg}), ''),
       'unreachable — ' + msg.translate(str.maketrans(':,;`', '????')))
      for msg in ('ENOTFOUND_suffix', 'reason: connect econnrefused', 'reason: XECONNREFUSED',

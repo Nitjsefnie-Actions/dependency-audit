@@ -43,6 +43,21 @@ if [ "${#manifests[@]}" -eq 0 ]; then
   echo "no manifest matches '$DEPENDENCY_AUDIT_MANIFESTS'; nothing to audit" >&2
   exit 1
 fi
+if [ ! -f "$DEPENDENCY_AUDIT_PIP_AUDIT_REQUIREMENTS" ]; then
+  echo "input pip-audit-requirements names $DEPENDENCY_AUDIT_PIP_AUDIT_REQUIREMENTS, which does not exist: commit it, with a line that pins pip-audit" >&2
+  exit 1
+fi
+# A stock macOS has no timeout; there node kills the attempt, as in the npm audit.
+limiter=(timeout)
+through=()
+if [ "$DEPENDENCY_AUDIT_AUDIT_RETRY" = window ] && ! command -v timeout > /dev/null; then
+  if ! command -v node > /dev/null; then
+    echo "input audit-retry 'window' needs the timeout command or Node on the runner" >&2
+    exit 1
+  fi
+  limiter=(node "$DEPENDENCY_AUDIT_ACTION_PATH/lockfile_audit.mjs" limit)
+  through=("$BASH" -c '"$@"' bash)
+fi
 
 if [ "$DEPENDENCY_AUDIT_PYPROJECT_EXTRAS" = true ]; then
   extras=$RUNNER_TEMP/dependency-audit-extras.txt
@@ -158,7 +173,7 @@ run_pip_audit() {
   # timeout 0 would never kill, so a spent budget skips the call.
   if [ "$limit" -gt 0 ]; then
     call_status=0
-    timeout "$limit" "${call[@]}" >> "$out" 2>&1 || call_status=$?
+    "${limiter[@]}" "$limit" "${through[@]}" "${call[@]}" >> "$out" 2>&1 || call_status=$?
   fi
   if [ "$call_status" -eq 124 ]; then
     killed=1
