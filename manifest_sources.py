@@ -287,7 +287,8 @@ def base_reader(repository, ref, archive_path):
                     return None
                 parts, resolved = [part for part in target.split('/') if part != '.'] + parts, ''
         member = members.get(resolved)
-        return archive.extractfile(member).read() if member and member.isfile() else None
+        content = archive.extractfile(member) if member and member.isfile() else None
+        return content.read() if content else None
     return read
 
 
@@ -295,7 +296,7 @@ def base_options(entries):
     """The source options of a base closure."""
     found = []
     for path, line, kind, _, _ in entries:
-        for name, value in (split(line)[1] if kind == INDEX else []):
+        for name, value in (split(line)[1] or [] if kind == INDEX else []):
             if name == 'find-links' and not re.match(r'(https?|file):', value, re.I):
                 workspace = os.environ.get('GITHUB_WORKSPACE') or os.getcwd()
                 value = os.path.normpath(os.path.join(workspace, posixpath.dirname(path), value))
@@ -367,7 +368,7 @@ def plan(attempt, files):
                 continue
             argv = ('--pre', '--ignore-requires-python', '--disable-pip-version-check', *asked,
                     *(word for pair in sources for word in pair if word is not None),
-                    re.match(NAME, converted).group(0))
+                    re.findall(NAME, converted)[0])
             requirements.append((converted, checks.setdefault(argv, f'check-{len(checks):03}.txt')))
         audits.append({'label': label, 'pip_audit': label == pip_audit,
                        'requirements': list(dict.fromkeys(requirements)), 'options': sources})
@@ -425,7 +426,7 @@ def finish():
         kept = []
         for requirement, check_file in audit['requirements']:
             if os.path.exists(os.path.join(directory, check_file[:-4] + '.absent')):
-                print(f"{PREFIX}dropped {re.match(NAME, requirement).group(0)} from the audit of"
+                print(f"{PREFIX}dropped {re.findall(NAME, requirement)[0]} from the audit of"
                       f" {audit['label']} against the base branch's sources, which do not carry"
                       " it: it is audited only from the sources the pull request names")
             else:

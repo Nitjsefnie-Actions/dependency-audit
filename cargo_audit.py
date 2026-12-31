@@ -15,7 +15,7 @@ except ImportError:  # Python 3.10: pip's vendored copy
     from pip._vendor import tomli as tomllib
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))  # which -I leaves out
-from findings import record, requirement, safe  # pylint: disable=wrong-import-position
+from findings import print_utf8, record, requirement, safe  # pylint: disable=wrong-import-position
 
 NOT_AUDITED = 'the lockfile was NOT audited, so this run reports nothing about it'
 
@@ -53,7 +53,7 @@ def in_step(directory, lockfile, update, metadata):
         print(f'cargo update --workspace --locked exited {update}: cargo did not confirm that'
               f' {safe(lockfile)} is there, readable and in step with its Cargo.toml')
         output = read(directory, 'update.txt')
-        print_filtered(output[re.search(r'^error|\Z', output, re.M).start():] or output)
+        print_filtered(re.split(r'^(?=error)', output, maxsplit=1, flags=re.M)[-1])
     if metadata != '0':
         print(f'cargo metadata exited {metadata} on the Cargo.toml beside {safe(lockfile)}')
         print_filtered(read(directory, 'metadata.err'))
@@ -128,7 +128,7 @@ def uncovered(directory):
 
 
 if __name__ == '__main__':
-    sys.stdout.reconfigure(encoding='utf-8')  # Windows' default cannot print the dash
+    print_utf8()
     MODE, ARGUMENTS = sys.argv[1], sys.argv[2:]
     if MODE == 'filter':
         print_filtered(read('', ARGUMENTS[0]))
