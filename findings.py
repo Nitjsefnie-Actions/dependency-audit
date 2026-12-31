@@ -7,6 +7,7 @@ requirements that fix the vulnerability, or is null where the audit does not say
 """
 import html
 import http.client
+import io
 import json
 import os
 import re
@@ -326,7 +327,13 @@ def file():
               ' every vulnerability has its issue; the next run on the default branch tries again.')
 
 
-if __name__ == '__main__':
+def print_utf8():
+    """Windows' default cannot print every character."""
+    assert isinstance(sys.stdout, io.TextIOWrapper)
     sys.stdout.reconfigure(encoding='utf-8')
+
+
+if __name__ == '__main__':
+    print_utf8()
     MODES = {'pip': pip, 'report': report, 'file': file}
     MODES[sys.argv[1]](*sys.argv[2:])
