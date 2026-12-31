@@ -52,10 +52,9 @@ web = ["requests>=2.32", "rich"]
 docs = ["sphinx==8.1.3"]
 '''
 
-WHEEL = 'pytest @ https://example.invalid/wheels/pytest-9.2.0{plus}osc1-py3-none-any.whl'
-TEST_MANIFEST = f'''iniconfig==2.0.0 \\
+TEST_MANIFEST = '''iniconfig==2.0.0 \\
     --hash=sha256:aaaa
-{WHEEL} \\
+pytest @ https://example.invalid/wheels/pytest-9.2.0{plus}osc1-py3-none-any.whl \\
     --hash=sha256:bbbb
 '''
 
@@ -138,20 +137,20 @@ def test_a_local_version_manifest_without_exactly_one_wheel_pin_fails(tmp_path, 
 
 # pip-audit itself leaves these out; it refuses two versions of a name in one unresolved call.
 def test_a_requirement_for_another_platform_is_audited_by_its_pin_or_named(tmp_path):
-    manifest = ('idna==3.15 ; sys_platform != "another"\n-r more.txt\n'
-                'jinja2==2.4.1 ; sys_platform == "another" \\\n    --hash=sha256:aaaa\n')
-    more = ('Jinja2==2.10 ; python_version < "3"\nrich>=13 ; sys_platform == "another"\n'
-            f'{WHEEL.format(plus="%2B")} ; sys_platform == "another"\n')
-    files = {'requirements.txt': manifest, 'more.txt': more, 'pyproject.toml': PYPROJECT.replace(
-        'not-an-extra', "six==1.16 ; os_name == 'another'")}
+    other, old, new = '; sys_platform == "another"', 1, 2
+    files = {'requirements.txt': 'here ; sys_platform != "another"\n-r more.txt\n'
+                                 f'twice=={old}{other}\n',
+             'more.txt': f'Twice=={new}{other} \\\n  --hash=sha256:aaaa\nloose>{old}{other}\n'
+                         f'wheel @ https://x/wheel-{new}%2Bosc1-py3-none-any.whl {other}\n',
+             'pyproject.toml': PYPROJECT.replace('"not-an-extra"', f"'twice=={old}{other}'")}
     run = _run_action(tmp_path, files, [CLEAN] * 5, project='true', manifests='requirements.txt',
                       audit_options='--require-hashes')
     pins = [f'{run.runner_temp}/dependency-audit-others-{number}.txt' for number in ('000', '001')]
     assert (run.returncode, _audited(run)) == (0, ['.', pins[0], 'requirements.txt', *pins])
     assert all(run.audits[call][2:4] == ['--no-deps', '--disable-pip'] for call in (1, 3, 4))
-    assert [run.stdout.count(f'{pin}\n') for pin in (
-        'six==1.16', 'jinja2==2.10\npytest==9.2.0', 'jinja2==2.4.1', 'idna==3.15')] == [1, 1, 1, 0]
-    assert "NOT audited: requirements.txt: 'rich>=13 ; sys_platform == \"another\"': " in run.stdout
+    assert [Path(pin).read_text(encoding='utf-8') for pin in pins] == [
+        f'twice=={new}\nwheel=={new}\n', f'twice=={old}\n']
+    assert f"NOT audited: requirements.txt: 'loose>{old}{other}': " in run.stdout
 
 
 # The file and its derived release are one attempt, the release audited only
