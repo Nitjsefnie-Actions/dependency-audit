@@ -6,8 +6,7 @@ from _action_harness import CLEAN, INSTALLED, _run_action
 # --- The install (rules 1 to 3). ---
 
 @pytest.mark.parametrize('inputs, options', [
-    ({}, []), ({'only_binary': 'true'}, ['--only-binary=:all:']),
-    ({'require_hashes': 'true'}, ['--require-hashes']),
+    ({'sdist_wheels_for': '*.txt'}, []), ({'only_binary': 'true'}, ['--only-binary=:all:']),
     ({'require_hashes': 'true', 'only_binary': 'true',
       'pip_audit_requirements': 'requirements/pip-audit.txt'},
      ['--require-hashes', '--only-binary=:all:'])])
@@ -18,6 +17,7 @@ def test_the_install_reads_the_pip_audit_manifest_with_the_chosen_options(
     manifest = inputs.get('pip_audit_requirements', 'requirements-pip-audit.txt')
     assert run.pips == [['-m', 'pip', 'install', *options, '-r', manifest]]
     assert run.sequence[0].startswith('python: ')
+    assert run.audit_env == ['PIP_FIND_LINKS=unset PIP_ONLY_BINARY=unset']
 
 
 # pip's own run time counts toward the budget: a retry whose pause ends at
