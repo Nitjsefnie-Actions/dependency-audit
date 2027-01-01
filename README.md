@@ -22,6 +22,7 @@ at its default, so a consumer edits values only:
 name: audit
 on:
   push:
+    branches: [main, master]
   pull_request:
   schedule:
     - cron: '12 4 * * *'
@@ -91,10 +92,11 @@ under `bash` in `$GITHUB_WORKSPACE`.
   on exactly that commit. The daily cron, at 04:12 UTC off the hour, is what
   makes this a gate rather than an event check. Daily rather than weekly: an
   advisory is actionable the day it lands, and a run costs about a minute.
-- **Push and pull request are unfiltered.** A push to any branch and every
-  pull request run the audit, so a required `pip-audit` check exists on a
-  pull request that touches no manifest. `workflow_call` lets another
-  workflow call this one as a job. The calling job must then grant
+- **Push names the default branch; pull request is unfiltered.** Every pull
+  request runs the audit, so a required `pip-audit` check exists on one that
+  touches no manifest, and a pull request's branch is not audited twice.
+  `workflow_call` lets another workflow call this one as a job; a gate that
+  calls it on both events takes the place of both triggers here. The calling job must then grant
   `issues: write` too, because GitHub refuses to start a called job that asks
   for more than its caller has.
 - **Concurrency.** A standalone run gets `audit-<sha>` on a push, so a newer
