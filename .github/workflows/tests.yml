@@ -34,7 +34,7 @@ jobs:
         with:
           tests: tests/**/test_*.py
           times: .github/test-times.json
-          shards: 2
+          shards: 1
 
   test:
     needs: plan
@@ -45,7 +45,7 @@ jobs:
         python: ["3.14", "3.15"]
         shard: ${{ fromJSON(needs.plan.outputs.matrix).shard }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
